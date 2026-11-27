@@ -23,7 +23,7 @@ public final class PayUploadWorker extends Worker {
             if(!config.optBoolean("captureEnabled"))return Result.success();
             PayCapture.Account match=null;
             for(PayCapture.Account a:PayCapture.accounts(config))
-                if(a.id.equals(getInputData().getString("accountId"))&&a.signature.equals(getInputData().getString("adapter"))&&a.consented)match=a;
+                if(a.id.equals(getInputData().getString("accountId"))&&a.signature.equals(getInputData().getString("adapter"))&&a.consented&&a.enabled&&a.version==getInputData().getInt("adapterVersion",1))match=a;
             if(match==null||PayCapture.receiverHash(c,scope,match).isEmpty())return Result.success();
             if(!scope.equals(PayCapture.scope(PayCapture.bearer(c)))||!PayCapture.hasPermission(c))return Result.success();
             long cents=getInputData().getLong("amountCents",0);
@@ -33,6 +33,11 @@ public final class PayUploadWorker extends Worker {
             event.put("action","event");event.put("accountId",match.id);event.put("eventId",getInputData().getString("eventId"));
             event.put("provider",match.provider);event.put("amountCents",cents);event.put("occurredAt",format.format(new Date(when)));
             event.put("reference",JSONObject.NULL);event.put("businessAccountMatched",true);event.put("direction","INCOMING");event.put("currency","PEN");
+            if(match.version==2){
+                event.put("adapterVersion",2);
+                String masked=getInputData().getString("senderLabel");
+                if(masked!=null&&masked.length()<=80&&masked.matches("[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*\\*{1,8}"))event.put("senderLabel",masked);
+            }
             PayCapture.request(token,event);
             return Result.success();
         }catch(ApiClient.ApiException error){

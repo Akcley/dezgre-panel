@@ -37,7 +37,7 @@ public final class PayNotificationListener extends NotificationListenerService {
                 JSONObject j=PayCapture.request(token,null);
                 List<PayCapture.Account> accounts=new ArrayList<>();
                 if(j.optBoolean("captureEnabled"))for(PayCapture.Account a:PayCapture.accounts(j))
-                    if(a.consented&&!PayCapture.receiverHash(PayNotificationListener.this,scope,a).isEmpty())accounts.add(a);
+                    if(a.enabled&&a.consented&&!PayCapture.receiverHash(PayNotificationListener.this,scope,a).isEmpty())accounts.add(a);
                 snapshot=connected&&scope.equals(PayCapture.scope(PayCapture.bearer(PayNotificationListener.this)))?new Snapshot(scope,accounts):null;
             }catch(Exception ignored){snapshot=null;}
         });
@@ -66,14 +66,21 @@ public final class PayNotificationListener extends NotificationListenerService {
         CharSequence title=extras.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence body=extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
         if(body==null)body=extras.getCharSequence(Notification.EXTRA_TEXT);
-        Long cents=PayNoticeParser.amount(title==null?"":title.toString(),body==null?"":body.toString(),match.incoming,match.amount,match.receiver,receiverHash);
+        String heading=title==null?"":title.toString(),message=body==null?"":body.toString();
+        Long cents;String sender=null;
+        if(match.version==2){
+            PayNoticeParser.Incoming incoming=PayNoticeParser.yape(heading,message,match.title,match.incoming,match.amount,match.suffix);
+            if(incoming==null)return;
+            cents=incoming.cents;sender=incoming.sender;
+        }else cents=PayNoticeParser.amount(heading,message,match.incoming,match.amount,match.receiver,receiverHash);
         if(cents==null)return;
         long now=System.currentTimeMillis(),date=n.when>0?n.when:sbn.getPostTime();
         if(date>now+120000||date<now-7L*86400000)return;
         String eventId=UUID.nameUUIDFromBytes((s.scope+"\n"+match.id+"\n"+sbn.getKey()+"\n"+date).getBytes(StandardCharsets.UTF_8)).toString();
         Data data=new Data.Builder().putString("scope",s.scope).putString("accountId",match.id)
             .putString("adapter",match.signature).putString("eventId",eventId)
-            .putLong("amountCents",cents).putLong("occurredAt",date).build();
+            .putInt("adapterVersion",match.version).putLong("amountCents",cents).putLong("occurredAt",date)
+            .putString("senderLabel",sender).build();
         Constraints network=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
         OneTimeWorkRequest job=new OneTimeWorkRequest.Builder(PayUploadWorker.class).setConstraints(network)
             .setInputData(data).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build();

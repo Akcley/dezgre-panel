@@ -47,5 +47,36 @@ final class PayNoticeParser {
         }
         return incomingCount==1&&receiverCount==1&&amountCount==1?cents:null;
     }
+    static final class Incoming {
+        final long cents;final String sender;
+        Incoming(long cents,String sender){this.cents=cents;this.sender=sender;}
+    }
+    // V2 only receives the exact Yape payment notification. Discard the security-code
+    // suffix before processing the amount. Never retain or return the suffix.
+    static Incoming yape(String title,String body,String expectedTitle,String marker,String currency,String suffix){
+        if(!normalize(title).equals(expectedTitle)||body==null||body.length()>1500||
+                marker.isEmpty()||currency.isEmpty()||suffix.isEmpty())return null;
+        String text=normalize(body.replace('\n',' ').replace('\r',' '));
+        int cut=text.indexOf(suffix);
+        if(cut>=0)text=normalize(text.substring(0,cut));
+        if(PRIVATE.matcher(text).find())return null;
+        String boundary=" "+marker+" ";
+        int at=text.indexOf(boundary);
+        if(at<=0||text.indexOf(boundary,at+boundary.length())>=0)return null;
+        String sender=normalize(text.substring(0,at));
+        String money=normalize(text.substring(at+boundary.length()));
+        if(!money.startsWith(currency))return null;
+        money=normalize(money.substring(currency.length()));
+        if(money.endsWith("."))money=normalize(money.substring(0,money.length()-1));
+        if(!AMOUNT.matcher(money).matches())return null;
+        // Permit letter-only names in a recognized payment format, but only return
+        // the already masked sender label. Never transmit an unmasked name.
+        if(sender.length()>80||!sender.matches("[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*\\*{0,8}"))return null;
+        String masked=sender.matches("[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*\\*{1,8}")?sender:null;
+        try{
+            long cents=new BigDecimal(money.replace(',','.')).movePointRight(2).longValueExact();
+            return cents>=1&&cents<=100000000L?new Incoming(cents,masked):null;
+        }catch(Exception ignored){return null;}
+    }
     private PayNoticeParser(){}
 }

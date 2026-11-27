@@ -31,10 +31,9 @@ public final class PaySetupActivity extends Activity {
                 String bearer=PayCapture.bearer(activity),scope=PayCapture.scope(bearer);
                 if(scope.isEmpty())return;
                 JSONObject j=PayCapture.hello(bearer);
-                if(!j.optBoolean("captureEnabled"))return;
                 boolean needed=false;
                 for(PayCapture.Account a:PayCapture.accounts(j))
-                    if(!a.consented||PayCapture.receiverHash(activity,scope,a).isEmpty()){needed=true;break;}
+                    if(!a.consented||!PayCapture.hasPermission(activity)||PayCapture.receiverHash(activity,scope,a).isEmpty()){needed=true;break;}
                 if(!needed)return;
                 activity.runOnUiThread(()->{
                     if(!activity.isFinishing()&&!activity.isDestroyed()&&activity.hasWindowFocus()&&scope.equals(PayCapture.scope(PayCapture.bearer(activity))))
@@ -72,7 +71,7 @@ public final class PaySetupActivity extends Activity {
                     if(!result.optBoolean("captureEnabled"))line("La recepción aún está desactivada en el servidor.");
                     if(accounts.isEmpty())line("No hay cuentas con detector validado para este dispositivo.");
                     for(PayCapture.Account a:accounts){
-                        boolean active=a.consented&&!PayCapture.receiverHash(this,scope,a).isEmpty()&&PayCapture.hasPermission(this);
+                        boolean active=a.consented&&a.enabled&&!PayCapture.receiverHash(this,scope,a).isEmpty()&&PayCapture.hasPermission(this);
                         line(a.provider+" · "+a.label+(active?" · Autorizada":" · Pendiente"));
                         button(active?"Revisar autorización":"Autorizar cuenta",()->ask(a,scope));
                         if(a.consented||!PayCapture.receiverHash(this,scope,a).isEmpty())
@@ -87,19 +86,19 @@ public final class PaySetupActivity extends Activity {
         if(busy)return;
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(24,12,24,12);
         TextView disclosure=new TextView(this);
-        disclosure.setText("Android concede acceso a notificaciones a DEZGRE. La función solo examinará avisos nuevos de "+a.provider+" ("+a.pkg+") que coincidan con el receptor empresarial autorizado. Solo enviará importe, fecha e identificador de cuenta a DEZGRE PAY. No habilites una cuenta mixta o personal. Puedes revocar el acceso en Android o en el CRM.");
+        disclosure.setText(a.version==2?"Autoriza únicamente si Yape en este celular recibe pagos exclusivamente de la empresa. Si también recibe pagos personales, no lo habilites. DEZGRE PAY transmite importe, fecha y remitente ya enmascarado si está disponible. Descarta el código de seguridad y no envía textos completos. Puedes revocar el acceso en Android o el CRM.":"Android concede acceso a notificaciones a DEZGRE. La función solo examinará avisos nuevos de "+a.provider+" ("+a.pkg+") que coincidan con el receptor empresarial autorizado. Solo enviará importe, fecha e identificador de cuenta a DEZGRE PAY. No habilites una cuenta mixta o personal. Puedes revocar el acceso en Android o en el CRM.");
         box.addView(disclosure);
-        EditText receiver=new EditText(this);receiver.setSingleLine(true);receiver.setHint("Receptor exacto después de: "+a.receiver);box.addView(receiver);
-        CheckBox check=new CheckBox(this);check.setText("Confirmo que esta cuenta es exclusivamente empresarial, que el receptor corresponde a la empresa y autorizo esta lectura.");box.addView(check);
+        EditText receiver=new EditText(this);receiver.setSingleLine(true);receiver.setHint("Receptor exacto después de: "+a.receiver);if(a.version==1)box.addView(receiver);
+        CheckBox check=new CheckBox(this);check.setText(a.version==2?"Confirmo que esta aplicación Yape recibe exclusivamente pagos empresariales y autorizo la lectura de esos avisos.":"Confirmo que esta cuenta es exclusivamente empresarial, que el receptor corresponde a la empresa y autorizo esta lectura.");box.addView(check);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Autorizar "+a.label).setView(box)
             .setNegativeButton("Cancelar",null).setPositiveButton("Continuar",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String value=PayNoticeParser.normalize(receiver.getText().toString());
-            if(!check.isChecked()||value.length()<4||value.length()>100||value.matches("[0-9 .-]+")){
+            if(!check.isChecked()||(a.version==1&&(value.length()<4||value.length()>100||value.matches("[0-9 .-]+")))){
                 Toast.makeText(this,"Confirma la cuenta empresarial y escribe el receptor identificable.",Toast.LENGTH_LONG).show();return;
             }
             if(!scope.equals(PayCapture.scope(PayCapture.bearer(this)))){dialog.dismiss();load();return;}
-            pending=a;pendingScope=scope;pendingHash=NotificationSoundCache.hash(value);dialog.dismiss();
+            pending=a;pendingScope=scope;pendingHash=NotificationSoundCache.hash(a.version==2?"EXCLUSIVE_BUSINESS_APP_V2":value);dialog.dismiss();
             if(PayCapture.hasPermission(this))completeConsent();
             else{
                 awaitingPermission=true;

@@ -47,13 +47,16 @@ final class PayCapture {
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
     static final class Account {
         final String id,provider,label,pkg,incoming,amount,receiver,signature;
-        final boolean consented;
+        final boolean consented,enabled;
+        final int version;
+        final String mode,title,suffix;
         Account(JSONObject j,JSONObject a){
             id=j.optString("id");provider=j.optString("provider");label=j.optString("label");
-            consented=j.optBoolean("consented");
+            consented=j.optBoolean("consented");enabled=j.optBoolean("captureEnabled",true);
+            version=a.optInt("version");mode=a.optString("mode");title=PayNoticeParser.normalize(a.optString("title"));suffix=PayNoticeParser.normalize(a.optString("discardSuffix"));
             pkg=a.optString("packageName");incoming=PayNoticeParser.normalize(a.optString("incomingMarker"));
             amount=PayNoticeParser.normalize(a.optString("amountMarker"));receiver=PayNoticeParser.normalize(a.optString("receiverMarker"));
-            signature=NotificationSoundCache.hash(provider+"\n"+pkg+"\n"+incoming+"\n"+amount+"\n"+receiver);
+            signature=NotificationSoundCache.hash(provider+"\n"+pkg+"\n"+incoming+"\n"+amount+"\n"+receiver+(version==2?"\n2\n"+mode+"\n"+title+"\n"+suffix:""));
         }
     }
     static List<Account> accounts(JSONObject j){
@@ -65,12 +68,13 @@ final class PayCapture {
             JSONObject item=list.optJSONObject(i);
             if(item==null||!item.optBoolean("captureSupported"))continue;
             JSONObject a=item.optJSONObject("adapter");
-            if(a==null||a.optInt("version")!=1)continue;
+            if(a==null||(a.optInt("version")!=1&&a.optInt("version")!=2))continue;
             Account account=new Account(item,a);
             if(!account.id.matches("[0-9a-fA-F-]{36}")||account.provider.isEmpty()||
                 !account.pkg.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+")||
-                account.incoming.length()<2||account.amount.length()<2||account.receiver.length()<2||
+                account.incoming.length()<2||account.amount.length()<2||(account.version==1&&account.receiver.length()<2)||
                 account.incoming.length()>120||account.amount.length()>120||account.receiver.length()>120)continue;
+            if(account.version==2&&(!"YAPE".equals(account.provider)||!"com.bcp.innovacxion.yapeapp".equals(account.pkg)||!"EXCLUSIVE_BUSINESS_APP".equals(account.mode)||!"Confirmación de Pago".equals(account.title)||!"te envió un pago por".equals(account.incoming)||!"S/".equals(account.amount)||!"El cód. de seguridad es:".equals(account.suffix)))continue;
             result.add(account);
         }
         return result;
@@ -112,7 +116,7 @@ final class PayCapture {
     static boolean consent(String bearer,Account account,boolean accepted)throws Exception{
         JSONObject j=new JSONObject();
         j.put("action","consent");j.put("accountId",account.id);j.put("accept",accepted);
-        if(accepted){j.put("businessOnly",true);j.put("permissionGranted",true);}
+        if(accepted){j.put("businessOnly",true);j.put("permissionGranted",true);if(account.version==2){j.put("adapterVersion",2);j.put("exclusiveApp",true);}}
         return request(bearer,j).optBoolean("ok");
     }
 }
