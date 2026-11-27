@@ -33,7 +33,7 @@ jobs:
       - name: Test and compile unsigned APK
         env:
           DEZGRE_UNSIGNED_BUILD: '1'
-          DEZGRE_VERSION_CODE: '2000'
+          DEZGRE_VERSION_CODE: '188'
           DEZGRE_VERSION_NAME: '0.1.33'
         run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
       - name: Prepare unsigned APK and official Android signing utility
