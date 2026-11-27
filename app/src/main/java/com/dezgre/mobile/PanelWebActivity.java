@@ -32,6 +32,11 @@ public final class PanelWebActivity extends Activity {
     private static final int PANEL_LIGHT_BG = Color.rgb(245, 245, 246);
     private static final int PANEL_DARK_BG = Color.rgb(21, 21, 22);
 
+    private static volatile java.lang.ref.WeakReference<PanelWebActivity> payForeground=new java.lang.ref.WeakReference<>(null);
+    static void refreshPaymentRequests(){
+        PanelWebActivity panel=payForeground.get();
+        if(panel!=null)panel.runOnUiThread(()->{if(!panel.isFinishing()&&!panel.isDestroyed()&&payForeground.get()==panel)PaySetupActivity.offer(panel,true);});
+    }
     private final android.os.Handler payHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable payPoll=new Runnable(){public void run(){PaySetupActivity.offer(PanelWebActivity.this);payHandler.postDelayed(this,120000L);}};
     private final android.os.Handler smsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -502,6 +507,7 @@ public final class PanelWebActivity extends Activity {
             webView.pauseTimers();
         }
         smsHandler.removeCallbacks(smsHeartbeat);
+        if(payForeground.get()==this)payForeground.clear();
         payHandler.removeCallbacks(payPoll);
         super.onPause();
     }
@@ -509,6 +515,7 @@ public final class PanelWebActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        payForeground=new java.lang.ref.WeakReference<>(this);
         PayNotificationListener.requestRefresh();
         payHandler.removeCallbacks(payPoll);payHandler.post(payPoll);
         if (new SecureSmsGatewayStore(this).isPaired() && !SmsNativeSentSync.hasReadPermission(this)) {
@@ -561,6 +568,7 @@ public final class PanelWebActivity extends Activity {
             webView.destroy();
             webView = null;
         }
+        if(payForeground.get()==this)payForeground.clear();
         payHandler.removeCallbacks(payPoll);
         super.onDestroy();
     }

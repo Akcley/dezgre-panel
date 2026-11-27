@@ -32,9 +32,10 @@ public final class PaySetupActivity extends Activity {
     private String pendingHash="",pendingScope="";
     private boolean awaitingPermission=false,busy=false;
 
-    static void offer(Activity activity){
+    static void offer(Activity activity){offer(activity,false);}
+    static void offer(Activity activity,boolean urgent){
         long now=android.os.SystemClock.elapsedRealtime();
-        synchronized(PaySetupActivity.class){if(lastOffer!=0&&now-lastOffer<60000)return;lastOffer=now;}
+        synchronized(PaySetupActivity.class){if(lastOffer!=0&&now-lastOffer<(urgent?5000:60000))return;lastOffer=now;}
         offerExecutor.execute(()->{
             try{
                 String bearer=PayCapture.bearer(activity),scope=PayCapture.scope(bearer);

@@ -22,7 +22,7 @@ final class UniversalPayRule {
     private static String norm(String s){return s==null?"":s.replaceAll("[\\s\\u00a0]+"," ").trim();}
     private static boolean literal(String s,int max){return s.length()>=2&&s.length()<=max&&!s.contains("{")&&!s.contains("}")&&!PRIVATE.matcher(s).find();}
     boolean receiverRequired(){return "IDENTIFIED_BUSINESS_RECEIVER".equals(mode);}
-    String fingerprint(){return revision+"\n"+pkg+"\n"+title+"\n"+marker+"\n"+mode+"\n"+senderAllowed+"\n"+String.join("\n",templates);}
+    String fingerprint(){return revision+"\n"+pkg+"\n"+title+"\n"+marker+"\n"+mode+"\n"+senderAllowed+"\n"+new org.json.JSONArray(templates).toString();}
     static boolean masked(String s){return s!=null&&s.length()<=80&&s.matches("[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*\\*{1,8}")&&!PRIVATE.matcher(s).find();}
     private static final class Compiled {
         final Pattern regex;final List<String> fields;
