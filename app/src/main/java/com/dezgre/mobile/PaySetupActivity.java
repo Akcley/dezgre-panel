@@ -102,11 +102,25 @@ public final class PaySetupActivity extends Activity {
             if(PayCapture.hasPermission(this))completeConsent();
             else{
                 awaitingPermission=true;
-                try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
-                catch(Exception ignored){awaitingPermission=false;pending=null;Toast.makeText(this,"El dispositivo no permite acceso a notificaciones.",Toast.LENGTH_LONG).show();}
+                try{
+                    openSystemNotificationAccess();
+                }catch(android.content.ActivityNotFoundException | SecurityException ignored){
+                    awaitingPermission=false;pending=null;pendingHash="";pendingScope="";
+                    Toast.makeText(this,"El dispositivo no permite abrir el acceso a notificaciones.",Toast.LENGTH_LONG).show();
+                }
             }
         }));
         dialog.show();
+    }
+    private void openSystemNotificationAccess(){
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            Intent detail=new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
+            detail.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    new android.content.ComponentName(this,PayNotificationListener.class).flattenToString());
+            try{startActivity(detail);return;}
+            catch(android.content.ActivityNotFoundException | SecurityException ignored){}
+        }
+        startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
     }
     @Override protected void onResume(){
         super.onResume();
