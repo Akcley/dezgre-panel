@@ -1,0 +1,118 @@
+package com.dezgre.mobile;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.provider.Settings;
+import android.os.Build;
+import android.util.Base64;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+final class PayCapture {
+    static final String ENDPOINT="/mobile/payments";
+    private static final String PREFS="dezgre_pay_local_consent_v1";
+    private PayCapture(){}
+
+    static String scope(String bearer){
+        try{
+            String[] parts=bearer.split("\\.");
+            if(parts.length!=3||!parts[0].equals("v1"))return "";
+            JSONObject p=new JSONObject(new String(Base64.decode(parts[1],Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8));
+            String family=p.optString("refreshFamilyId","");
+            if(!family.matches("[0-9a-fA-F-]{36}")||!"access".equals(p.optString("typ"))||
+                !"dezgre-api-v1".equals(p.optString("aud"))||p.optLong("storeId")<=0||p.optString("userId").isEmpty())return "";
+            return NotificationSoundCache.hash(p.optString("userId")+"\n"+p.optLong("storeId")+"\n"+family);
+        }catch(Exception ignored){return "";}
+    }
+    static String bearer(Context context){
+        String token=new SecureTokenStore(context).load();
+        return token==null?"":token;
+    }
+    static boolean hasPermission(Context context){
+        try{
+            String enabled=Settings.Secure.getString(context.getContentResolver(),"enabled_notification_listeners");
+            ComponentName wanted=new ComponentName(context,PayNotificationListener.class);
+            if(enabled!=null)for(String item:enabled.split(":"))
+                if(wanted.equals(ComponentName.unflattenFromString(item)))return true;
+        }catch(Exception ignored){}
+        return false;
+    }
+    private static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
+    static final class Account {
+        final String id,provider,label,pkg,incoming,amount,receiver,signature;
+        final boolean consented;
+        Account(JSONObject j,JSONObject a){
+            id=j.optString("id");provider=j.optString("provider");label=j.optString("label");
+            consented=j.optBoolean("consented");
+            pkg=a.optString("packageName");incoming=PayNoticeParser.normalize(a.optString("incomingMarker"));
+            amount=PayNoticeParser.normalize(a.optString("amountMarker"));receiver=PayNoticeParser.normalize(a.optString("receiverMarker"));
+            signature=NotificationSoundCache.hash(provider+"\n"+pkg+"\n"+incoming+"\n"+amount+"\n"+receiver);
+        }
+    }
+    static List<Account> accounts(JSONObject j){
+        List<Account> result=new ArrayList<>();
+        if(j==null||j.optInt("catalogVersion")!=1)return result;
+        JSONArray list=j.optJSONArray("accounts");
+        if(list==null)return result;
+        for(int i=0;i<list.length()&&i<100;i++){
+            JSONObject item=list.optJSONObject(i);
+            if(item==null||!item.optBoolean("captureSupported"))continue;
+            JSONObject a=item.optJSONObject("adapter");
+            if(a==null||a.optInt("version")!=1)continue;
+            Account account=new Account(item,a);
+            if(!account.id.matches("[0-9a-fA-F-]{36}")||account.provider.isEmpty()||
+                !account.pkg.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+")||
+                account.incoming.length()<2||account.amount.length()<2||account.receiver.length()<2||
+                account.incoming.length()>120||account.amount.length()>120||account.receiver.length()>120)continue;
+            result.add(account);
+        }
+        return result;
+    }
+    static String receiverHash(Context c,String scope,Account account){
+        if(scope.isEmpty())return "";
+        String value=prefs(c).getString(scope+"."+account.id,"");
+        String prefix=account.signature+":";
+        return value.startsWith(prefix)&&value.length()==prefix.length()+64?value.substring(prefix.length()):"";
+    }
+    static boolean approve(Context c,String scope,Account account,String hash){
+        return !scope.isEmpty()&&hash.length()==64&&prefs(c).edit()
+            .putString(scope+"."+account.id,account.signature+":"+hash).commit();
+    }
+    static void revoke(Context c,String scope,Account account){prefs(c).edit().remove(scope+"."+account.id).commit();}
+    static JSONObject request(String bearer,JSONObject body)throws Exception{
+        if(scope(bearer).isEmpty())throw new ApiClient.ApiException(401,"DEVICE_SESSION_REQUIRED","Sesión móvil requerida");
+        ApiClient api=new ApiClient();
+        CountDownLatch done=new CountDownLatch(1);
+        AtomicReference<JSONObject> result=new AtomicReference<>();
+        AtomicReference<ApiClient.ApiException> failure=new AtomicReference<>();
+        ApiClient.Callback cb=new ApiClient.Callback(){
+            public void onSuccess(JSONObject j){result.set(j);done.countDown();}
+            public void onError(ApiClient.ApiException e){failure.set(e);done.countDown();}
+        };
+        try{
+            if(body==null)api.get(ENDPOINT,bearer,cb);else api.post(ENDPOINT,bearer,body,cb);
+            if(!done.await(40,TimeUnit.SECONDS))throw new java.io.IOException("Timeout");
+            if(failure.get()!=null)throw failure.get();
+            if(result.get()==null)throw new java.io.IOException("Empty response");
+            return result.get();
+        }finally{api.shutdown();}
+    }
+    static JSONObject hello(String bearer)throws Exception{
+        JSONObject j=new JSONObject();
+        j.put("action","hello");j.put("label",Build.MANUFACTURER+" "+Build.MODEL);
+        return request(bearer,j);
+    }
+    static boolean consent(String bearer,Account account,boolean accepted)throws Exception{
+        JSONObject j=new JSONObject();
+        j.put("action","consent");j.put("accountId",account.id);j.put("accept",accepted);
+        if(accepted){j.put("businessOnly",true);j.put("permissionGranted",true);}
+        return request(bearer,j).optBoolean("ok");
+    }
+}

@@ -384,6 +384,10 @@ public final class PanelWebActivity extends Activity {
     }
 
     private boolean handleNavigation(Uri uri) {
+        if (uri != null && "dezgre".equalsIgnoreCase(uri.getScheme()) && "pay".equalsIgnoreCase(uri.getHost()) && "/setup".equals(uri.getPath())) {
+            startActivity(new Intent(this, PaySetupActivity.class));
+            return true;
+        }
         if (uri != null && "dezgre".equalsIgnoreCase(uri.getScheme()) && "sms".equalsIgnoreCase(uri.getHost()) && "/setup".equals(uri.getPath())) {
             startActivity(new Intent(this, SmsPairingActivity.class).putExtra("sms_setup_only", true));
             return true;
@@ -502,6 +506,7 @@ public final class PanelWebActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        PaySetupActivity.offer(this);
         if (new SecureSmsGatewayStore(this).isPaired() && !SmsNativeSentSync.hasReadPermission(this)) {
             android.content.SharedPreferences permissions=getSharedPreferences("sms_native_sync_permissions",MODE_PRIVATE);
             if (!permissions.getBoolean("asked_read_sms",false)) {
