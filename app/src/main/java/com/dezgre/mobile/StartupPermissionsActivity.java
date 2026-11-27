@@ -28,6 +28,7 @@ public final class StartupPermissionsActivity extends Activity {
     private LinearLayout root;
     private boolean basicSequence=false;
     private boolean pending=false;
+    private boolean initialBasicStarted=false;
 
     static boolean reviewed(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getBoolean(DONE,false);}
     private void complete(){
@@ -36,7 +37,7 @@ public final class StartupPermissionsActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        if(state!=null){basicSequence=state.getBoolean("basicSequence");pending=state.getBoolean("pending");}
+        if(state!=null){basicSequence=state.getBoolean("basicSequence");pending=state.getBoolean("pending");initialBasicStarted=state.getBoolean("initialBasicStarted");}
         getWindow().setStatusBarColor(Color.WHITE);
         getWindow().setNavigationBarColor(Color.WHITE);
         int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -45,9 +46,21 @@ public final class StartupPermissionsActivity extends Activity {
         render();
     }
     @Override protected void onSaveInstanceState(Bundle b){
-        b.putBoolean("basicSequence",basicSequence);b.putBoolean("pending",pending);super.onSaveInstanceState(b);
+        b.putBoolean("basicSequence",basicSequence);b.putBoolean("pending",pending);b.putBoolean("initialBasicStarted",initialBasicStarted);super.onSaveInstanceState(b);
     }
     @Override protected void onResume(){super.onResume();if(!pending)render();}
+    @Override protected void onPostResume(){
+        super.onPostResume();
+        if(!initialBasicStarted&&!pending&&!reviewed(this)){
+            initialBasicStarted=true;
+            // Standard Android dialogs for the two ordinary permissions, once on first entry.
+            root.post(()->{
+                if(isFinishing()||isDestroyed()||pending)return;
+                basicSequence=true;
+                requestPush();
+            });
+        }
+    }
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private GradientDrawable bg(int color,int stroke){
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(14));d.setStroke(dp(1),stroke);return d;
@@ -85,12 +98,13 @@ public final class StartupPermissionsActivity extends Activity {
         root.addView(text("Elige los accesos que necesitas. Android te pedirá aceptar o rechazar cada permiso. Puedes continuar sin autorizarlos.",14,0xff54635c,false));gap(root,12);
         button(root,"Configurar avisos y cámara",true,()->{if(!pending){basicSequence=true;requestPush();}});
         gap(root,14);
-        card("Notificaciones de DEZGRE","Recibe pedidos, ventas, soporte y avisos de pagos con los sonidos configurados.",DezgreNotificationManager.hasPermission(this),"Permitir notificaciones",()->{basicSequence=false;requestPush();});
-        if(hasCamera())card("Cámara","Escanea códigos QR y utiliza las funciones que requieren cámara.",granted(Manifest.permission.CAMERA),"Permitir cámara",()->{basicSequence=false;requestCamera();});
+        card("Notificaciones de DEZGRE","Recibe pedidos, ventas, soporte y avisos de pagos con los sonidos configurados.",DezgreNotificationManager.hasPermission(this),"Permitir notificaciones",()->{basicSequence=false;if(DezgreNotificationManager.hasPermission(this))openAppSettings();else requestPush();});
+        if(hasCamera())card("Cámara","Escanea códigos QR y utiliza las funciones que requieren cámara.",granted(Manifest.permission.CAMERA),"Permitir cámara",()->{basicSequence=false;if(granted(Manifest.permission.CAMERA))openAppSettings();else requestCamera();});
         if(hasSms())card("SMS Web","Enviar, recibir y leer SMS de una línea empresarial dedicada. No habilita una conexión por sí solo.",smsGranted(),"Configurar permisos SMS",this::askSms);
         card("Leer avisos de pagos · DEZGRE PAY","Android concede un acceso especial a notificaciones. DEZGRE PAY solo debe procesar pagos de cuentas empresariales autorizadas; este acceso no activa ninguna cuenta bancaria.",PayCapture.hasPermission(this),"Abrir acceso a notificaciones",this::askPay);
         button(root,"Continuar a DEZGRE",true,this::complete);
         button(root,"Omitir por ahora",false,this::complete);
+        button(root,"Ajustes de permisos de Android",false,this::openAppSettings);
         setContentView(scroll);
     }
     private void requestPush(){
