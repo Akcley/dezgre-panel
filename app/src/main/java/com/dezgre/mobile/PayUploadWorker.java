@@ -40,6 +40,11 @@ public final class PayUploadWorker extends Worker {
                 String code=getInputData().getString("paymentVerificationCode");
                 if("YAPE".equals(match.provider)&&code!=null&&code.matches("[0-9]{3}"))event.put("paymentVerificationCode",code);
             }
+            if(match.version==3&&match.rule!=null){
+                event.put("adapterVersion",3);event.put("adapterRevision",match.rule.revision);
+                String masked=getInputData().getString("senderLabel");
+                if(match.rule.senderAllowed&&UniversalPayRule.masked(masked))event.put("senderLabel",masked);
+            }
             PayCapture.request(token,event);
             return Result.success();
         }catch(ApiClient.ApiException error){

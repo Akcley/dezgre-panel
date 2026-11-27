@@ -21,6 +21,7 @@ public final class DezgreFirebaseMessagingService extends FirebaseMessagingServi
         if (remoteMessage == null) return;
 
         Map<String, String> rawData = remoteMessage.getData();
+        if(rawData!=null&&"PAY_CONFIG_CHANGED".equals(rawData.get("kind"))){PayNotificationListener.requestRefresh();return;}
         if (rawData != null && "SMS_GATEWAY_COMMAND".equals(rawData.get("kind"))) {
             SmsGatewayRuntime.handleCommand(this, rawData.get("smsCommandId"));
             return;

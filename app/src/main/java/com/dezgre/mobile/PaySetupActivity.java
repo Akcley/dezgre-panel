@@ -24,6 +24,7 @@ import org.json.JSONObject;
 public final class PaySetupActivity extends Activity {
     private static final ExecutorService offerExecutor=Executors.newSingleThreadExecutor();
     private static volatile long lastOffer=0;
+    private static volatile String lastPendingOffer="";
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     private LinearLayout content;
     private static final int GREEN=0xff06402b, BG=0xfff5f5f6, SURFACE=0xffffffff, TEXT=0xff17251f, MUTED=0xff59665f, BORDER=0xffdce5df, SOFT=0xffedf5f0;
@@ -39,13 +40,16 @@ public final class PaySetupActivity extends Activity {
                 String bearer=PayCapture.bearer(activity),scope=PayCapture.scope(bearer);
                 if(scope.isEmpty())return;
                 JSONObject j=PayCapture.hello(bearer);
+                StringBuilder pendingAccounts=new StringBuilder(scope);
                 boolean needed=false;
                 for(PayCapture.Account a:PayCapture.accounts(j))
-                    if(!a.consented||!PayCapture.hasPermission(activity)||PayCapture.receiverHash(activity,scope,a).isEmpty()){needed=true;break;}
-                if(!needed)return;
+                    if(!a.consented||!PayCapture.hasPermission(activity)||PayCapture.receiverHash(activity,scope,a).isEmpty()){needed=true;pendingAccounts.append(a.id).append(a.signature);}
+                if(!needed){lastPendingOffer="";return;}
+                String fingerprint=NotificationSoundCache.hash(pendingAccounts.toString());
+                if(fingerprint.equals(lastPendingOffer))return;
                 activity.runOnUiThread(()->{
                     if(!activity.isFinishing()&&!activity.isDestroyed()&&activity.hasWindowFocus()&&scope.equals(PayCapture.scope(PayCapture.bearer(activity))))
-                        activity.startActivity(new Intent(activity,PaySetupActivity.class));
+                        {lastPendingOffer=fingerprint;activity.startActivity(new Intent(activity,PaySetupActivity.class));}
                 });
             }catch(Exception ignored){}
         });
@@ -93,7 +97,7 @@ public final class PaySetupActivity extends Activity {
     private void button(String label,Runnable callback){button(content,label,!"Cerrar".equals(label),callback);}
     private void accountCard(PayCapture.Account a,String scope,boolean active){
         LinearLayout box=card(content);
-        box.addView(text(a.provider,12,GREEN,true));gap(box,5);box.addView(text(a.label,19,TEXT,true));gap(box,8);
+        box.addView(text(a.providerName,12,GREEN,true));gap(box,5);box.addView(text(a.label,19,TEXT,true));gap(box,8);
         TextView status=text(active?"Autorizada":"Pendiente de autorización",12,active?GREEN:0xff795b24,true);
         status.setPadding(dp(10),dp(5),dp(10),dp(5));status.setBackground(shape(active?SOFT:0xfffff5e2,0,20));
         box.addView(status,new LinearLayout.LayoutParams(-2,-2));gap(box,6);
@@ -118,6 +122,7 @@ public final class PaySetupActivity extends Activity {
                         boolean active=a.consented&&a.enabled&&!PayCapture.receiverHash(this,scope,a).isEmpty()&&PayCapture.hasPermission(this);
                         accountCard(a,scope,active);
                     }
+                    button("Actualizar",()->{PayNotificationListener.requestRefresh();load();});
                     button("Cerrar",this::finish);
                 });
             }catch(Exception e){runOnUiThread(()->{busy=false;if(!isFinishing()){content.removeAllViews();line("No se pudo consultar DEZGRE PAY. Revisa la sesión y la conexión.");button("Reintentar",this::load);button("Cerrar",this::finish);}});}
@@ -129,18 +134,19 @@ public final class PaySetupActivity extends Activity {
         box.addView(text("DEZGRE PAY",12,GREEN,true));gap(box,8);box.addView(text("Autorizar "+a.label,22,TEXT,true));gap(box,12);
         TextView disclosure=text("",14,MUTED,false);
         disclosure.setText(a.version==2?"Autoriza únicamente si Yape en este celular recibe pagos exclusivamente de la empresa. Si también recibe pagos personales, no lo habilites. DEZGRE PAY transmite importe, fecha, remitente ya enmascarado y el código de verificación de 3 dígitos del comprobante de pago, si están disponibles. No transmite códigos de inicio de sesión, claves ni textos completos. Puedes revocar el acceso en Android o el CRM.":"Android concede acceso a notificaciones a DEZGRE. La función solo examinará avisos nuevos de "+a.provider+" ("+a.pkg+") que coincidan con el receptor empresarial autorizado. Solo enviará importe, fecha e identificador de cuenta a DEZGRE PAY. No habilites una cuenta mixta o personal. Puedes revocar el acceso en Android o en el CRM.");
+        if(a.version==3)disclosure.setText("Autoriza únicamente avisos empresariales de "+a.providerName+". "+(a.receiverRequired()?"Se exige coincidencia exacta con el receptor empresarial. ":"La aplicación debe recibir exclusivamente pagos de la empresa. ")+"Se transmite importe, fecha y remitente enmascarado si la regla lo permite. No se transmiten claves, códigos de autenticación, saldos ni textos completos. Puedes revocar el acceso.");
         box.addView(disclosure);gap(box,12);
-        EditText receiver=new EditText(this);receiver.setSingleLine(true);receiver.setTextSize(14);receiver.setTextColor(TEXT);receiver.setHintTextColor(MUTED);receiver.setPadding(dp(12),dp(10),dp(12),dp(10));receiver.setBackground(shape(BG,BORDER,12));receiver.setHint("Receptor exacto después de: "+a.receiver);if(a.version==1){box.addView(receiver);gap(box,10);}
-        CheckBox check=new CheckBox(this);check.setTextColor(TEXT);check.setTextSize(14);check.setButtonTintList(ColorStateList.valueOf(GREEN));check.setPadding(dp(4),dp(8),dp(4),dp(8));check.setBackground(shape(SOFT,0,12));check.setText(a.version==2?"Confirmo que esta aplicación Yape recibe exclusivamente pagos empresariales y autorizo la lectura de esos avisos.":"Confirmo que esta cuenta es exclusivamente empresarial, que el receptor corresponde a la empresa y autorizo esta lectura.");box.addView(check);
+        EditText receiver=new EditText(this);receiver.setSingleLine(true);receiver.setTextSize(14);receiver.setTextColor(TEXT);receiver.setHintTextColor(MUTED);receiver.setPadding(dp(12),dp(10),dp(12),dp(10));receiver.setBackground(shape(BG,BORDER,12));receiver.setHint("Receptor exacto después de: "+a.receiver);if(a.receiverRequired()){if(a.version==3)receiver.setHint("Receptor empresarial exacto");box.addView(receiver);gap(box,10);}
+        CheckBox check=new CheckBox(this);check.setTextColor(TEXT);check.setTextSize(14);check.setButtonTintList(ColorStateList.valueOf(GREEN));check.setPadding(dp(4),dp(8),dp(4),dp(8));check.setBackground(shape(SOFT,0,12));check.setText(a.version==2?"Confirmo que esta aplicación Yape recibe exclusivamente pagos empresariales y autorizo la lectura de esos avisos.":"Confirmo que esta cuenta es exclusivamente empresarial, que el receptor corresponde a la empresa y autorizo esta lectura.");if(a.version==3)check.setText(a.receiverRequired()?"Confirmo el receptor empresarial exacto y autorizo estos avisos.":"Confirmo que esta aplicación recibe exclusivamente pagos empresariales y autorizo estos avisos.");box.addView(check);
         Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ScrollView modalScroll=new ScrollView(this);modalScroll.setFillViewport(false);modalScroll.addView(box);dialog.setContentView(modalScroll);
         button(box,"Continuar",true,()->{
             String value=PayNoticeParser.normalize(receiver.getText().toString());
-            if(!check.isChecked()||(a.version==1&&(value.length()<4||value.length()>100||value.matches("[0-9 .-]+")))){
+            if(!check.isChecked()||(a.receiverRequired()&&(value.length()<4||value.length()>100||value.matches("[0-9 .-]+")))){
                 Toast.makeText(this,"Confirma la cuenta empresarial y escribe el receptor identificable.",Toast.LENGTH_LONG).show();return;
             }
             if(!scope.equals(PayCapture.scope(PayCapture.bearer(this)))){dialog.dismiss();load();return;}
-            pending=a;pendingScope=scope;pendingHash=NotificationSoundCache.hash(a.version==2?"EXCLUSIVE_BUSINESS_APP_V2":value);dialog.dismiss();
+            pending=a;pendingScope=scope;pendingHash=NotificationSoundCache.hash(a.receiverRequired()?value:a.version==3?"EXCLUSIVE_BUSINESS_APP_V3":"EXCLUSIVE_BUSINESS_APP_V2");dialog.dismiss();
             if(PayCapture.hasPermission(this))completeConsent();
             else{
                 awaitingPermission=true;
@@ -193,12 +199,12 @@ public final class PaySetupActivity extends Activity {
                 }
             }catch(Exception ignored){}
             boolean success=ok;
-            runOnUiThread(()->{busy=false;if(!isFinishing()){Toast.makeText(this,success?"Cuenta autorizada":"No se activó la captura",Toast.LENGTH_LONG).show();load();}});
+            runOnUiThread(()->{busy=false;if(!isFinishing()){PayNotificationListener.requestRefresh();Toast.makeText(this,success?"Cuenta autorizada":"No se activó la captura",Toast.LENGTH_LONG).show();load();}});
         });
     }
     private void disable(PayCapture.Account a,String scope){
         if(busy)return;
-        PayCapture.revoke(this,scope,a);busy=true;
+        PayCapture.revoke(this,scope,a);PayNotificationListener.requestRefresh();busy=true;
         executor.execute(()->{
             try{String token=PayCapture.bearer(this);if(scope.equals(PayCapture.scope(token)))PayCapture.consent(token,a,false);}catch(Exception ignored){}
             runOnUiThread(()->{busy=false;if(!isFinishing())load();});

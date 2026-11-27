@@ -19,7 +19,10 @@ import org.json.JSONObject;
 
 /** Never inventories applications or reads historical notifications. New notices only. */
 public final class PayNotificationListener extends NotificationListenerService {
-    private static final long MAX_AGE=90000;
+    private static final long MAX_AGE=180000, REFRESH_MS=120000;
+    private static volatile PayNotificationListener active;
+    private final java.util.concurrent.atomic.AtomicBoolean refreshing=new java.util.concurrent.atomic.AtomicBoolean();
+    static void requestRefresh(){PayNotificationListener l=active;if(l!=null){l.timer.removeCallbacks(l.refresh);l.timer.post(l.refresh);}}
     private final Handler timer=new Handler(Looper.getMainLooper());
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     private volatile Snapshot snapshot=null;
@@ -30,6 +33,7 @@ public final class PayNotificationListener extends NotificationListenerService {
     }
     private final Runnable refresh=new Runnable(){public void run(){
         if(!connected)return;
+        if(!refreshing.compareAndSet(false,true)){timer.postDelayed(this,REFRESH_MS);return;}
         executor.execute(()->{
             try{
                 String token=PayCapture.bearer(PayNotificationListener.this),scope=PayCapture.scope(token);
@@ -39,13 +43,13 @@ public final class PayNotificationListener extends NotificationListenerService {
                 if(j.optBoolean("captureEnabled"))for(PayCapture.Account a:PayCapture.accounts(j))
                     if(a.enabled&&a.consented&&!PayCapture.receiverHash(PayNotificationListener.this,scope,a).isEmpty())accounts.add(a);
                 snapshot=connected&&scope.equals(PayCapture.scope(PayCapture.bearer(PayNotificationListener.this)))?new Snapshot(scope,accounts):null;
-            }catch(Exception ignored){snapshot=null;}
+            }catch(Exception ignored){snapshot=null;}finally{refreshing.set(false);}
         });
-        timer.postDelayed(this,30000);
+        timer.postDelayed(this,REFRESH_MS);
     }};
-    @Override public void onListenerConnected(){connected=true;timer.removeCallbacks(refresh);timer.post(refresh);}
-    @Override public void onListenerDisconnected(){connected=false;snapshot=null;timer.removeCallbacks(refresh);}
-    @Override public void onDestroy(){connected=false;snapshot=null;timer.removeCallbacksAndMessages(null);executor.shutdownNow();super.onDestroy();}
+    @Override public void onListenerConnected(){connected=true;active=this;timer.removeCallbacks(refresh);timer.post(refresh);}
+    @Override public void onListenerDisconnected(){if(active==this)active=null;connected=false;snapshot=null;timer.removeCallbacks(refresh);}
+    @Override public void onDestroy(){if(active==this)active=null;connected=false;snapshot=null;timer.removeCallbacksAndMessages(null);executor.shutdownNow();super.onDestroy();}
 
     @Override public void onNotificationPosted(StatusBarNotification sbn){
         if(sbn==null||!connected)return;
@@ -72,6 +76,9 @@ public final class PayNotificationListener extends NotificationListenerService {
             PayNoticeParser.Incoming incoming=PayNoticeParser.yape(heading,message,match.title,match.incoming,match.amount,match.suffix);
             if(incoming==null)return;
             cents=incoming.cents;sender=incoming.sender;verificationCode=incoming.verificationCode;
+        }else if(match.version==3&&match.rule!=null){
+            PayNoticeParser.Incoming incoming=match.rule.parse(heading,message,receiverHash);
+            if(incoming==null)return;cents=incoming.cents;sender=incoming.sender;
         }else cents=PayNoticeParser.amount(heading,message,match.incoming,match.amount,match.receiver,receiverHash);
         if(cents==null)return;
         long now=System.currentTimeMillis(),date=n.when>0?n.when:sbn.getPostTime();

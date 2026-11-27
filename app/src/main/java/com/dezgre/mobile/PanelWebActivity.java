@@ -32,6 +32,8 @@ public final class PanelWebActivity extends Activity {
     private static final int PANEL_LIGHT_BG = Color.rgb(245, 245, 246);
     private static final int PANEL_DARK_BG = Color.rgb(21, 21, 22);
 
+    private final android.os.Handler payHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable payPoll=new Runnable(){public void run(){PaySetupActivity.offer(PanelWebActivity.this);payHandler.postDelayed(this,120000L);}};
     private final android.os.Handler smsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable smsHeartbeat = new Runnable() {
         @Override public void run() {
@@ -500,13 +502,15 @@ public final class PanelWebActivity extends Activity {
             webView.pauseTimers();
         }
         smsHandler.removeCallbacks(smsHeartbeat);
+        payHandler.removeCallbacks(payPoll);
         super.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        PaySetupActivity.offer(this);
+        PayNotificationListener.requestRefresh();
+        payHandler.removeCallbacks(payPoll);payHandler.post(payPoll);
         if (new SecureSmsGatewayStore(this).isPaired() && !SmsNativeSentSync.hasReadPermission(this)) {
             android.content.SharedPreferences permissions=getSharedPreferences("sms_native_sync_permissions",MODE_PRIVATE);
             if (!permissions.getBoolean("asked_read_sms",false)) {
@@ -557,6 +561,7 @@ public final class PanelWebActivity extends Activity {
             webView.destroy();
             webView = null;
         }
+        payHandler.removeCallbacks(payPoll);
         super.onDestroy();
     }
 }

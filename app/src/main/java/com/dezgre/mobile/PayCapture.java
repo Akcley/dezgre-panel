@@ -49,14 +49,17 @@ final class PayCapture {
         final String id,provider,label,pkg,incoming,amount,receiver,signature;
         final boolean consented,enabled;
         final int version;
-        final String mode,title,suffix;
+        final String mode,title,suffix,providerName;
+        final UniversalPayRule rule;
+        boolean receiverRequired(){return version==1||(rule!=null&&rule.receiverRequired());}
         Account(JSONObject j,JSONObject a){
-            id=j.optString("id");provider=j.optString("provider");label=j.optString("label");
+            id=j.optString("id");provider=j.optString("provider");label=j.optString("label");providerName=j.optString("providerName",provider);
             consented=j.optBoolean("consented");enabled=j.optBoolean("captureEnabled",true);
             version=a.optInt("version");mode=a.optString("mode");title=PayNoticeParser.normalize(a.optString("title"));suffix=PayNoticeParser.normalize(a.optString("discardSuffix"));
+            rule=version==3?UniversalPayRule.from(a):null;
             pkg=a.optString("packageName");incoming=PayNoticeParser.normalize(a.optString("incomingMarker"));
             amount=PayNoticeParser.normalize(a.optString("amountMarker"));receiver=PayNoticeParser.normalize(a.optString("receiverMarker"));
-            signature=NotificationSoundCache.hash(provider+"\n"+pkg+"\n"+incoming+"\n"+amount+"\n"+receiver+(version==2?"\n2\n"+mode+"\n"+title+"\n"+suffix+"\nreceipt-verification-v1":""));
+            signature=NotificationSoundCache.hash(provider+"\n"+pkg+"\n"+incoming+"\n"+amount+"\n"+receiver+(version==2?"\n2\n"+mode+"\n"+title+"\n"+suffix+"\nreceipt-verification-v1":version==3&&rule!=null?"\n3\n"+rule.fingerprint():""));
         }
     }
     static List<Account> accounts(JSONObject j){
@@ -68,8 +71,12 @@ final class PayCapture {
             JSONObject item=list.optJSONObject(i);
             if(item==null||!item.optBoolean("captureSupported"))continue;
             JSONObject a=item.optJSONObject("adapter");
-            if(a==null||(a.optInt("version")!=1&&a.optInt("version")!=2))continue;
+            if(a==null||(a.optInt("version")!=1&&a.optInt("version")!=2&&a.optInt("version")!=3))continue;
             Account account=new Account(item,a);
+            if(account.version==3){
+                if(account.rule!=null&&account.id.matches("[0-9a-fA-F-]{36}")&&account.provider.matches("[A-Z][A-Z0-9_]{1,39}"))result.add(account);
+                continue;
+            }
             if(!account.id.matches("[0-9a-fA-F-]{36}")||account.provider.isEmpty()||
                 !account.pkg.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+")||
                 account.incoming.length()<2||account.amount.length()<2||(account.version==1&&account.receiver.length()<2)||
@@ -116,7 +123,7 @@ final class PayCapture {
     static boolean consent(String bearer,Account account,boolean accepted)throws Exception{
         JSONObject j=new JSONObject();
         j.put("action","consent");j.put("accountId",account.id);j.put("accept",accepted);
-        if(accepted){j.put("businessOnly",true);j.put("permissionGranted",true);if(account.version==2){j.put("adapterVersion",2);j.put("exclusiveApp",true);}}
+        if(accepted){j.put("businessOnly",true);j.put("permissionGranted",true);if(account.version==2){j.put("adapterVersion",2);j.put("exclusiveApp",true);}else if(account.version==3&&account.rule!=null){j.put("adapterVersion",3);j.put("adapterRevision",account.rule.revision);j.put(account.receiverRequired()?"receiverIdentified":"exclusiveApp",true);}}
         return request(bearer,j).optBoolean("ok");
     }
 }
