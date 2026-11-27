@@ -66,13 +66,13 @@ replace_once(
             validateSession();
         }''',
     '''        setContentView(new DezgrePreloadView(this));
-        SecureTokenStore.Session savedSession = tokenStore.loadSession();
-        bearer = savedSession.hasAccess() ? savedSession.accessToken : null;
-        if (!savedSession.hasAny()) {
-            showLogin(null);
-        } else {
-            openRealPanel();
-        }''',
+        if (!StartupPermissionsActivity.reviewed(this)) {
+            if (savedInstanceState == null) {
+                startActivityForResult(new Intent(this, StartupPermissionsActivity.class), StartupPermissionsActivity.REQUEST);
+            }
+            return;
+        }
+        finishStartup();''',
     "saved-session startup",
 )
 
@@ -284,7 +284,8 @@ open_panel_method = '''    private void openRealPanel() {
 
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && !DezgreNotificationManager.hasPermission(this)
-                && !notificationPermissionResolvedThisLaunch) {
+                && !notificationPermissionResolvedThisLaunch
+                && !StartupPermissionsActivity.reviewed(this)) {
             new PushDiagnosticsStore(this).recordPermission(false);
             DezgreNotificationManager.requestPermission(this);
             return;
@@ -398,6 +399,26 @@ open_panel_method = '''    private void openRealPanel() {
             @Override public void onClick(View v) { openRealPanel(); }
         });
         setContentView(retrySurface);
+    }
+
+    private boolean startupFinished = false;
+
+    private void finishStartup() {
+        if (startupFinished) return;
+        startupFinished = true;
+        SecureTokenStore.Session savedSession = tokenStore.loadSession();
+        bearer = savedSession.hasAccess() ? savedSession.accessToken : null;
+        if (!savedSession.hasAny()) {
+            showLogin(null);
+        } else {
+            openRealPanel();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == StartupPermissionsActivity.REQUEST) finishStartup();
     }
 
     @Override

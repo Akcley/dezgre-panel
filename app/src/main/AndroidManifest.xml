@@ -45,6 +45,7 @@
             </intent-filter>
         </service>
         <activity android:name=".PaySetupActivity" android:exported="false" />
+        <activity android:name=".StartupPermissionsActivity" android:exported="false" android:screenOrientation="portrait" />
 
         <receiver
             android:name=".SmsInboundReceiver"
