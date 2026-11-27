@@ -5,6 +5,9 @@ on:
     branches: [mobile-app-v1-build]
     paths:
       - '.github/workflows/build-dezgre-mobile-owner-signing.yml'
+      - 'app/src/**'
+      - 'app/build.gradle'
+      - 'scripts/patch-mobile-mainactivity.py'
 permissions:
   contents: read
 jobs:
