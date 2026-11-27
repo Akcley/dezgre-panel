@@ -1,7 +1,14 @@
 package com.dezgre.mobile;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
 import android.content.Intent;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -19,6 +26,7 @@ public final class PaySetupActivity extends Activity {
     private static volatile long lastOffer=0;
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     private LinearLayout content;
+    private static final int GREEN=0xff06402b, BG=0xfff5f5f6, SURFACE=0xffffffff, TEXT=0xff17251f, MUTED=0xff59665f, BORDER=0xffdce5df, SOFT=0xffedf5f0;
     private PayCapture.Account pending;
     private String pendingHash="",pendingScope="";
     private boolean awaitingPermission=false,busy=false;
@@ -44,21 +52,56 @@ public final class PaySetupActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        ScrollView scroll=new ScrollView(this);content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
-        int p=(int)(20*getResources().getDisplayMetrics().density);content.setPadding(p,p,p,p);
-        scroll.addView(content);setContentView(scroll);
-        load();
+        getWindow().setStatusBarColor(GREEN);
+        getWindow().setNavigationBarColor(BG);
+        if(android.os.Build.VERSION.SDK_INT>=26)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
+        content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),dp(24),dp(20),dp(24));
+        scroll.addView(content);setContentView(scroll);load();
     }
-    private void line(String value){
-        TextView text=new TextView(this);text.setText(value);text.setTextSize(16);
-        text.setPadding(0,12,0,12);content.addView(text);
+    private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
+    private GradientDrawable shape(int color,int stroke,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));
+        if(stroke!=0)d.setStroke(dp(1),stroke);return d;
     }
-    private void button(String label,Runnable callback){
-        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->callback.run());
-        content.addView(b,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+    private TextView text(String value,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
+        t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));t.setLineSpacing(dp(2),1f);return t;
+    }
+    private void gap(LinearLayout parent,int h){parent.addView(new Space(this),new LinearLayout.LayoutParams(1,dp(h)));}
+    private void line(String value){content.addView(text(value,14,MUTED,false));gap(content,12);}
+    private LinearLayout card(LinearLayout parent){
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(16),dp(16),dp(16),dp(16));
+        box.setBackground(shape(SURFACE,BORDER,18));
+        parent.addView(box,new LinearLayout.LayoutParams(-1,-2));gap(parent,12);return box;
+    }
+    private void header(){
+        TextView brand=text("DEZGRE  /  PAY",12,GREEN,true);brand.setLetterSpacing(.08f);content.addView(brand);gap(content,8);
+        content.addView(text("Cuentas de pago",26,TEXT,true));gap(content,8);
+        line("Administra la recepción de pagos empresariales en este dispositivo.");
+    }
+    private Button action(String label,boolean primary,Runnable callback){
+        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(14);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        b.setTextColor(primary?Color.WHITE:GREEN);b.setBackground(new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x2206402b),shape(primary?GREEN:SURFACE,primary?GREEN:BORDER,12),null));
+        b.setStateListAnimator(null);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(12),dp(8),dp(12),dp(8));
+        b.setOnClickListener(v->callback.run());return b;
+    }
+    private void button(LinearLayout parent,String label,boolean primary,Runnable callback){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(10);parent.addView(action(label,primary,callback),p);
+    }
+    private void button(String label,Runnable callback){button(content,label,!"Cerrar".equals(label),callback);}
+    private void accountCard(PayCapture.Account a,String scope,boolean active){
+        LinearLayout box=card(content);
+        box.addView(text(a.provider,12,GREEN,true));gap(box,5);box.addView(text(a.label,19,TEXT,true));gap(box,8);
+        TextView status=text(active?"Autorizada":"Pendiente de autorización",12,active?GREEN:0xff795b24,true);
+        status.setPadding(dp(10),dp(5),dp(10),dp(5));status.setBackground(shape(active?SOFT:0xfffff5e2,0,20));
+        box.addView(status,new LinearLayout.LayoutParams(-2,-2));gap(box,6);
+        button(box,active?"Revisar autorización":"Autorizar cuenta",true,()->ask(a,scope));
+        if(a.consented||!PayCapture.receiverHash(this,scope,a).isEmpty())button(box,"Desactivar cuenta",false,()->disable(a,scope));
     }
     private void load(){
-        if(busy)return;busy=true;content.removeAllViews();line("DEZGRE PAY · Cuentas autorizadas");line("Consultando configuración…");
+        if(busy)return;busy=true;content.removeAllViews();header();line("Consultando configuración…");
         executor.execute(()->{
             try{
                 String token=PayCapture.bearer(this),scope=PayCapture.scope(token);
@@ -66,16 +109,14 @@ public final class PaySetupActivity extends Activity {
                 List<PayCapture.Account> accounts=PayCapture.accounts(result);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed())return;
-                    busy=false;content.removeAllViews();line("DEZGRE PAY");
-                    line("Solo pagos entrantes de cuentas empresariales autorizadas. No se comparten notificaciones completas, contraseñas, códigos, saldos ni mensajes personales.");
+                    busy=false;content.removeAllViews();header();
+                    LinearLayout info=card(content);info.addView(text("Privacidad y seguridad",15,GREEN,true));gap(info,6);
+                    info.addView(text("Solo pagos entrantes de cuentas empresariales autorizadas. No se comparten notificaciones completas, contraseñas, códigos, saldos ni mensajes personales.",13,MUTED,false));
                     if(!result.optBoolean("captureEnabled"))line("La recepción aún está desactivada en el servidor.");
                     if(accounts.isEmpty())line("No hay cuentas con detector validado para este dispositivo.");
                     for(PayCapture.Account a:accounts){
                         boolean active=a.consented&&a.enabled&&!PayCapture.receiverHash(this,scope,a).isEmpty()&&PayCapture.hasPermission(this);
-                        line(a.provider+" · "+a.label+(active?" · Autorizada":" · Pendiente"));
-                        button(active?"Revisar autorización":"Autorizar cuenta",()->ask(a,scope));
-                        if(a.consented||!PayCapture.receiverHash(this,scope,a).isEmpty())
-                            button("Desactivar "+a.label,()->disable(a,scope));
+                        accountCard(a,scope,active);
                     }
                     button("Cerrar",this::finish);
                 });
@@ -84,15 +125,16 @@ public final class PaySetupActivity extends Activity {
     }
     private void ask(PayCapture.Account a,String scope){
         if(busy)return;
-        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(24,12,24,12);
-        TextView disclosure=new TextView(this);
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(20),dp(20),dp(20),dp(20));box.setBackground(shape(SURFACE,BORDER,22));
+        box.addView(text("DEZGRE PAY",12,GREEN,true));gap(box,8);box.addView(text("Autorizar "+a.label,22,TEXT,true));gap(box,12);
+        TextView disclosure=text("",14,MUTED,false);
         disclosure.setText(a.version==2?"Autoriza únicamente si Yape en este celular recibe pagos exclusivamente de la empresa. Si también recibe pagos personales, no lo habilites. DEZGRE PAY transmite importe, fecha y remitente ya enmascarado si está disponible. Descarta el código de seguridad y no envía textos completos. Puedes revocar el acceso en Android o el CRM.":"Android concede acceso a notificaciones a DEZGRE. La función solo examinará avisos nuevos de "+a.provider+" ("+a.pkg+") que coincidan con el receptor empresarial autorizado. Solo enviará importe, fecha e identificador de cuenta a DEZGRE PAY. No habilites una cuenta mixta o personal. Puedes revocar el acceso en Android o en el CRM.");
-        box.addView(disclosure);
-        EditText receiver=new EditText(this);receiver.setSingleLine(true);receiver.setHint("Receptor exacto después de: "+a.receiver);if(a.version==1)box.addView(receiver);
-        CheckBox check=new CheckBox(this);check.setText(a.version==2?"Confirmo que esta aplicación Yape recibe exclusivamente pagos empresariales y autorizo la lectura de esos avisos.":"Confirmo que esta cuenta es exclusivamente empresarial, que el receptor corresponde a la empresa y autorizo esta lectura.");box.addView(check);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Autorizar "+a.label).setView(box)
-            .setNegativeButton("Cancelar",null).setPositiveButton("Continuar",null).create();
-        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        box.addView(disclosure);gap(box,12);
+        EditText receiver=new EditText(this);receiver.setSingleLine(true);receiver.setTextSize(14);receiver.setTextColor(TEXT);receiver.setHintTextColor(MUTED);receiver.setPadding(dp(12),dp(10),dp(12),dp(10));receiver.setBackground(shape(BG,BORDER,12));receiver.setHint("Receptor exacto después de: "+a.receiver);if(a.version==1){box.addView(receiver);gap(box,10);}
+        CheckBox check=new CheckBox(this);check.setTextColor(TEXT);check.setTextSize(14);check.setButtonTintList(ColorStateList.valueOf(GREEN));check.setPadding(dp(4),dp(8),dp(4),dp(8));check.setBackground(shape(SOFT,0,12));check.setText(a.version==2?"Confirmo que esta aplicación Yape recibe exclusivamente pagos empresariales y autorizo la lectura de esos avisos.":"Confirmo que esta cuenta es exclusivamente empresarial, que el receptor corresponde a la empresa y autorizo esta lectura.");box.addView(check);
+        Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView modalScroll=new ScrollView(this);modalScroll.setFillViewport(false);modalScroll.addView(box);dialog.setContentView(modalScroll);
+        button(box,"Continuar",true,()->{
             String value=PayNoticeParser.normalize(receiver.getText().toString());
             if(!check.isChecked()||(a.version==1&&(value.length()<4||value.length()>100||value.matches("[0-9 .-]+")))){
                 Toast.makeText(this,"Confirma la cuenta empresarial y escribe el receptor identificable.",Toast.LENGTH_LONG).show();return;
@@ -109,8 +151,10 @@ public final class PaySetupActivity extends Activity {
                     Toast.makeText(this,"El dispositivo no permite abrir el acceso a notificaciones.",Toast.LENGTH_LONG).show();
                 }
             }
-        }));
+        });
+        button(box,"Cancelar",false,dialog::dismiss);
         dialog.show();
+        if(dialog.getWindow()!=null){dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);int width=Math.min(getResources().getDisplayMetrics().widthPixels-dp(32),dp(440));dialog.getWindow().setLayout(width,-2);}
     }
     private void openSystemNotificationAccess(){
         if(android.os.Build.VERSION.SDK_INT>=30){
