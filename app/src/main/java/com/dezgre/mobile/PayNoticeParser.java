@@ -48,17 +48,23 @@ final class PayNoticeParser {
         return incomingCount==1&&receiverCount==1&&amountCount==1?cents:null;
     }
     static final class Incoming {
-        final long cents;final String sender;
-        Incoming(long cents,String sender){this.cents=cents;this.sender=sender;}
+        final long cents;final String sender,verificationCode;
+        Incoming(long cents,String sender,String verificationCode){this.cents=cents;this.sender=sender;this.verificationCode=verificationCode;}
     }
-    // V2 only receives the exact Yape payment notification. Discard the security-code
-    // suffix before processing the amount. Never retain or return the suffix.
+    // V2 accepts only the exact incoming Yape notice. The receipt comparison code
+    // is distinct from authentication OTPs; preserve exactly three digits, including zeroes.
     static Incoming yape(String title,String body,String expectedTitle,String marker,String currency,String suffix){
         if(!normalize(title).equals(expectedTitle)||body==null||body.length()>1500||
                 marker.isEmpty()||currency.isEmpty()||suffix.isEmpty())return null;
         String text=normalize(body.replace('\n',' ').replace('\r',' '));
         int cut=text.indexOf(suffix);
-        if(cut>=0)text=normalize(text.substring(0,cut));
+        String verificationCode=null;
+        if(cut>=0){
+            String tail=normalize(text.substring(cut+suffix.length()));
+            if(tail.matches("[0-9]{3}\\.?"))verificationCode=tail.substring(0,3);
+            // Never forward unexpected suffix content (OTP, PIN, or private text).
+            text=normalize(text.substring(0,cut));
+        }
         if(PRIVATE.matcher(text).find())return null;
         String boundary=" "+marker+" ";
         int at=text.indexOf(boundary);
@@ -75,7 +81,7 @@ final class PayNoticeParser {
         String masked=sender.matches("[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*\\*{1,8}")?sender:null;
         try{
             long cents=new BigDecimal(money.replace(',','.')).movePointRight(2).longValueExact();
-            return cents>=1&&cents<=100000000L?new Incoming(cents,masked):null;
+            return cents>=1&&cents<=100000000L?new Incoming(cents,masked,verificationCode):null;
         }catch(Exception ignored){return null;}
     }
     private PayNoticeParser(){}

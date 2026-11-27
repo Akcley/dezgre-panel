@@ -67,11 +67,11 @@ public final class PayNotificationListener extends NotificationListenerService {
         CharSequence body=extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
         if(body==null)body=extras.getCharSequence(Notification.EXTRA_TEXT);
         String heading=title==null?"":title.toString(),message=body==null?"":body.toString();
-        Long cents;String sender=null;
+        Long cents;String sender=null,verificationCode=null;
         if(match.version==2){
             PayNoticeParser.Incoming incoming=PayNoticeParser.yape(heading,message,match.title,match.incoming,match.amount,match.suffix);
             if(incoming==null)return;
-            cents=incoming.cents;sender=incoming.sender;
+            cents=incoming.cents;sender=incoming.sender;verificationCode=incoming.verificationCode;
         }else cents=PayNoticeParser.amount(heading,message,match.incoming,match.amount,match.receiver,receiverHash);
         if(cents==null)return;
         long now=System.currentTimeMillis(),date=n.when>0?n.when:sbn.getPostTime();
@@ -80,7 +80,7 @@ public final class PayNotificationListener extends NotificationListenerService {
         Data data=new Data.Builder().putString("scope",s.scope).putString("accountId",match.id)
             .putString("adapter",match.signature).putString("eventId",eventId)
             .putInt("adapterVersion",match.version).putLong("amountCents",cents).putLong("occurredAt",date)
-            .putString("senderLabel",sender).build();
+            .putString("senderLabel",sender).putString("paymentVerificationCode",verificationCode).build();
         Constraints network=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
         OneTimeWorkRequest job=new OneTimeWorkRequest.Builder(PayUploadWorker.class).setConstraints(network)
             .setInputData(data).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build();

@@ -37,6 +37,8 @@ public final class PayUploadWorker extends Worker {
                 event.put("adapterVersion",2);
                 String masked=getInputData().getString("senderLabel");
                 if(masked!=null&&masked.length()<=80&&masked.matches("[\\p{L}\\p{M}][\\p{L}\\p{M} .'-]*\\*{1,8}"))event.put("senderLabel",masked);
+                String code=getInputData().getString("paymentVerificationCode");
+                if("YAPE".equals(match.provider)&&code!=null&&code.matches("[0-9]{3}"))event.put("paymentVerificationCode",code);
             }
             PayCapture.request(token,event);
             return Result.success();

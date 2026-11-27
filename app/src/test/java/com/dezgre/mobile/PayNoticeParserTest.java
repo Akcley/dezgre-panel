@@ -7,6 +7,16 @@ public class PayNoticeParserTest {
         assertEquals(Long.valueOf(10900),read("TEST INCOMING","S/ 109.00\nTEST BUSINESS Empresa Norte"));
         assertEquals(Long.valueOf(10950),read("TEST INCOMING S/ 109,50","TEST BUSINESS Empresa Norte"));
     }
+    private PayNoticeParser.Incoming yape(String title,String text){return PayNoticeParser.yape(title,text,"Confirmación de Pago","te envió un pago por","S/","El cód. de seguridad es:");}
+    @Test public void exactYapeReceiptComparisonCode(){
+        PayNoticeParser.Incoming p=yape("Confirmación de Pago","Ana Per* te envió un pago por S/ 159. El cód. de seguridad es: 044");
+        assertNotNull(p);assertEquals(15900L,p.cents);assertEquals("Ana Per*",p.sender);assertEquals("044",p.verificationCode);
+        assertEquals("007",yape("Confirmación de Pago","Ana Per* te envió un pago por S/ 10,50. El cód. de seguridad es: 007.").verificationCode);
+        assertNull(yape("Confirmación de Pago","Ana Per* te envió un pago por S/ 10. El cód. de seguridad es: 123456").verificationCode);
+        assertNull(yape("Inicio de sesión","El cód. de seguridad es: 044"));
+        assertNull(yape("Confirmación de Pago","Ana Per* te envió un pago por S/ 10. El cód. de seguridad es: 007 OTP 123456").verificationCode);
+        assertNull(yape("Confirmación de Pago","Ana Per* te envió un pago por S/ 10").verificationCode);
+    }
     @Test public void rejectPrivateOrAmbiguous(){
         assertNull(read("TEST INCOMING","S/ 109.00\nTEST BUSINESS Personal"));
         assertNull(read("TEST INCOMING","S/ 109.00"));
