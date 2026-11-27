@@ -105,7 +105,7 @@ public final class PayNotificationListener extends NotificationListenerService {
         Data data=new Data.Builder().putString("scope",s.scope).putString("accountId",match.id)
             .putString("adapter",match.signature).putString("eventId",eventId)
             .putInt("adapterVersion",match.version).putLong("amountCents",cents).putLong("occurredAt",date)
-            .putString("senderLabel",sender).putString("paymentVerificationCode",verificationCode).build();
+            .putString("senderLabel",sender).putString("paymentVerificationCode",verificationCode).putString("notificationTitle",selected.payment.notificationTitle).build();
         Constraints network=new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
         OneTimeWorkRequest job=new OneTimeWorkRequest.Builder(PayUploadWorker.class).setConstraints(network)
             .setInputData(data).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build();

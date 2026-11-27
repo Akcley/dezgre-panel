@@ -50,6 +50,35 @@ public class UniversalPayRuleTest {
         assertNull(PayNotificationListener.select(java.util.Arrays.asList(a,b),"test.other.bank","Pago recibido","Recibiste 10 soles",x->hash));
         assertNull(PayNotificationListener.select(java.util.Arrays.asList(a,b),pkg,"Pago recibido","Recibiste 10 soles",x->""));
     }
+    @Test public void suppliedYapeAndPlinSamples()throws Exception{
+        JSONObject y=rule("test.yape.package","EXCLUSIVE_BUSINESS_APP","{sender} te envió un pago por S/ {amount}")
+            .put("title","Confirmación de Pago").put("incomingMarker","te envió un pago por")
+            .put("senderPolicy","MASK_FULL").put("receiptCodeMarker","El cód. de seguridad es:")
+            .put("caseInsensitive",true).put("flexibleSpaces",true).put("optionalFinalPeriod",true)
+            .put("templates",new JSONArray().put("{sender} te envió un pago por S/ {amount}. El cód. de seguridad es: {receipt3}").put("{sender} te envió un pago por S/ {amount}").put("Yape! {sender} te envió un pago por S/ {amount}"));
+        UniversalPayRule p=UniversalPayRule.from(y);assertNotNull(p);
+        PayNoticeParser.Incoming withCode=p.parse("Confirmación de Pago","Ana Ori* te envió un pago por S/ 109. El cód. de seguridad es: 501","");
+        assertNotNull(withCode);assertEquals(10900L,withCode.cents);assertEquals("501",withCode.verificationCode);
+        PayNoticeParser.Incoming without=p.parse("CONFIRMACIÓN DE PAGO","Yape! NOMBRE DEL REMITENTE te envió un pago por S/ 30","");
+        assertNotNull(without);assertEquals(3000L,without.cents);assertNull(without.verificationCode);assertTrue(UniversalPayRule.masked(without.sender));
+        assertEquals("007",p.parse("confirmación de pago","Ana Ori* te envió un pago por S/10,50.\nEl cód. de seguridad es: 007.","").verificationCode);
+        assertNull(p.parse("Confirmación de Pago","Ana Ori* te envió un pago por S/ 109. El cód. de seguridad es: 123456",""));
+        assertNull(p.parse("Confirmación de Pago","Ana Ori* te envió un pago por S/ 109. El cód. de seguridad es: 007 OTP 123456",""));
+        assertNull(p.parse("Inicio de sesión","Ana Ori* te envió un pago por S/ 109. El cód. de seguridad es: 007",""));
+        JSONObject pl=rule("test.bbva.package","EXCLUSIVE_BUSINESS_APP","{sender} te plineó S/ {amount}")
+            .put("title","¡Recibiste un Plin! 💸").put("incomingMarker","te plineó").put("senderPolicy","MASK_FULL")
+            .put("caseInsensitive",true).put("flexibleSpaces",true).put("optionalFinalPeriod",true)
+            .put("titles",new JSONArray().put("¡Recibiste un Plin! 💸").put("¡Recibiste un Plin!"));
+        UniversalPayRule q=UniversalPayRule.from(pl);assertNotNull(q);
+        PayNoticeParser.Incoming e=q.parse("¡Recibiste un Plin! 💸","NOMBRE DEL REMITENTE te plineó S/1.","");
+        assertNotNull(e);assertEquals(100L,e.cents);assertNull(e.verificationCode);
+        assertEquals(1050L,q.parse("¡RECIBISTE UN PLIN!","Nombre Apellido te plineó S/ 10.50.","").cents);
+        assertNull(q.parse("¡Recibiste un Plin! 💸","Nombre Apellido te plineó S/1. Tu saldo es 900",""));
+        assertNull(q.parse("¡Recibiste un Plin! 💸","Nombre Apellido te plineó S/1. Código de acceso 123",""));
+        JSONObject changed=rule("test.bbva.package","EXCLUSIVE_BUSINESS_APP","{sender} depositó S/ {amount}").put("title","Abono nuevo").put("incomingMarker","depositó");
+        UniversalPayRule updated=UniversalPayRule.from(changed);assertNotNull(updated);
+        assertNotNull(updated.parse("Abono nuevo","Ana Ori* depositó S/ 7",""));assertNull(q.parse("Abono nuevo","Ana Ori* depositó S/ 7",""));
+    }
     @Test public void rejectUnsafeTemplates()throws Exception{
         assertNull(UniversalPayRule.from(rule("test.synthetic.bank","EXCLUSIVE_BUSINESS_APP","OTP S/ {amount}")));
         assertNull(UniversalPayRule.from(rule("test.synthetic.bank","EXCLUSIVE_BUSINESS_APP","S/ {amount} {code}")));

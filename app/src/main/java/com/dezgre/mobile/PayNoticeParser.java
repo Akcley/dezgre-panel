@@ -48,8 +48,9 @@ final class PayNoticeParser {
         return incomingCount==1&&receiverCount==1&&amountCount==1?cents:null;
     }
     static final class Incoming {
-        final long cents;final String sender,verificationCode;
-        Incoming(long cents,String sender,String verificationCode){this.cents=cents;this.sender=sender;this.verificationCode=verificationCode;}
+        final long cents;final String sender,verificationCode,notificationTitle;
+        Incoming(long cents,String sender,String verificationCode){this(cents,sender,verificationCode,null);}
+        Incoming(long cents,String sender,String verificationCode,String notificationTitle){this.cents=cents;this.sender=sender;this.verificationCode=verificationCode;this.notificationTitle=notificationTitle;}
     }
     // V2 accepts only the exact incoming Yape notice. The receipt comparison code
     // is distinct from authentication OTPs; preserve exactly three digits, including zeroes.

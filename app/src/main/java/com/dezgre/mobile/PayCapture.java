@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 final class PayCapture {
-    static final String ENDPOINT="/mobile/payments";
+    static final String ENDPOINT="/mobile/payments?engine=3";
     private static final String PREFS="dezgre_pay_local_consent_v1";
     private PayCapture(){}
 

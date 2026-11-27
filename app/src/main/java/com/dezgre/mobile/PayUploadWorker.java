@@ -44,6 +44,10 @@ public final class PayUploadWorker extends Worker {
                 event.put("adapterVersion",3);event.put("adapterRevision",match.rule.revision);
                 String masked=getInputData().getString("senderLabel");
                 if(match.rule.senderAllowed&&UniversalPayRule.masked(masked))event.put("senderLabel",masked);
+                String title=getInputData().getString("notificationTitle");
+                if(title!=null&&match.rule.titles.contains(title))event.put("notificationTitle",title);
+                String code=getInputData().getString("paymentVerificationCode");
+                if(match.rule.receiptAllowed()&&code!=null&&code.matches("[0-9]{3}"))event.put("paymentVerificationCode",code);
             }
             PayCapture.request(token,event);
             return Result.success();
