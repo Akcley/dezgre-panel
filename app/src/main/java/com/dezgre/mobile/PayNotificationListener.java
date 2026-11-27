@@ -51,19 +51,42 @@ public final class PayNotificationListener extends NotificationListenerService {
     @Override public void onListenerDisconnected(){if(active==this)active=null;connected=false;snapshot=null;timer.removeCallbacks(refresh);}
     @Override public void onDestroy(){if(active==this)active=null;connected=false;snapshot=null;timer.removeCallbacksAndMessages(null);executor.shutdownNow();super.onDestroy();}
 
+    interface ReceiverHashes { String get(PayCapture.Account account); }
+    static final class Match {
+        final PayCapture.Account account;
+        final PayNoticeParser.Incoming payment;
+        Match(PayCapture.Account account,PayNoticeParser.Incoming payment){this.account=account;this.payment=payment;}
+    }
+    static Match select(List<PayCapture.Account> accounts,String pkg,String heading,String message,ReceiverHashes hashes){
+        Match selected=null;
+        for(PayCapture.Account a:accounts){
+            if(!a.pkg.equals(pkg)||!a.enabled||!a.consented)continue;
+            String hash=hashes.get(a);
+            if(hash==null||hash.isEmpty())continue;
+            PayNoticeParser.Incoming incoming=null;
+            if(a.version==2)incoming=PayNoticeParser.yape(heading,message,a.title,a.incoming,a.amount,a.suffix);
+            else if(a.version==3&&a.rule!=null)incoming=a.rule.parse(heading,message,hash);
+            else if(a.version==1){
+                Long amount=PayNoticeParser.amount(heading,message,a.incoming,a.amount,a.receiver,hash);
+                if(amount!=null)incoming=new PayNoticeParser.Incoming(amount,null,null);
+            }
+            if(incoming==null)continue;
+            if(selected!=null)return null; // Same package is allowed, but ambiguous payment matches are not.
+            selected=new Match(a,incoming);
+        }
+        return selected;
+    }
+
     @Override public void onNotificationPosted(StatusBarNotification sbn){
         if(sbn==null||!connected)return;
         Snapshot s=snapshot;
         if(s==null||SystemClock.elapsedRealtime()-s.timestamp>MAX_AGE||!PayCapture.hasPermission(this))return;
         if(!s.scope.equals(PayCapture.scope(PayCapture.bearer(this))))return;
-        PayCapture.Account match=null;
-        for(PayCapture.Account a:s.accounts)if(a.pkg.equals(sbn.getPackageName())){
-            if(match!=null)return; // Ambiguous business account: fail closed.
-            match=a;
-        }
-        if(match==null||getPackageName().equals(sbn.getPackageName()))return;
-        String receiverHash=PayCapture.receiverHash(this,s.scope,match);
-        if(receiverHash.isEmpty())return;
+        String pkg=sbn.getPackageName();
+        if(pkg==null||getPackageName().equals(pkg))return;
+        boolean permitted=false;
+        for(PayCapture.Account a:s.accounts)if(a.pkg.equals(pkg)&&a.enabled&&a.consented&&!PayCapture.receiverHash(this,s.scope,a).isEmpty()){permitted=true;break;}
+        if(!permitted)return;
         Notification n=sbn.getNotification();
         if(n==null||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||(n.flags&Notification.FLAG_ONGOING_EVENT)!=0)return;
         Bundle extras=n.extras;if(extras==null)return;
@@ -71,16 +94,11 @@ public final class PayNotificationListener extends NotificationListenerService {
         CharSequence body=extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
         if(body==null)body=extras.getCharSequence(Notification.EXTRA_TEXT);
         String heading=title==null?"":title.toString(),message=body==null?"":body.toString();
-        Long cents;String sender=null,verificationCode=null;
-        if(match.version==2){
-            PayNoticeParser.Incoming incoming=PayNoticeParser.yape(heading,message,match.title,match.incoming,match.amount,match.suffix);
-            if(incoming==null)return;
-            cents=incoming.cents;sender=incoming.sender;verificationCode=incoming.verificationCode;
-        }else if(match.version==3&&match.rule!=null){
-            PayNoticeParser.Incoming incoming=match.rule.parse(heading,message,receiverHash);
-            if(incoming==null)return;cents=incoming.cents;sender=incoming.sender;
-        }else cents=PayNoticeParser.amount(heading,message,match.incoming,match.amount,match.receiver,receiverHash);
-        if(cents==null)return;
+        Match selected=select(s.accounts,pkg,heading,message,a->PayCapture.receiverHash(this,s.scope,a));
+        if(selected==null)return;
+        PayCapture.Account match=selected.account;
+        long cents=selected.payment.cents;
+        String sender=selected.payment.sender,verificationCode=selected.payment.verificationCode;
         long now=System.currentTimeMillis(),date=n.when>0?n.when:sbn.getPostTime();
         if(date>now+120000||date<now-7L*86400000)return;
         String eventId=UUID.nameUUIDFromBytes((s.scope+"\n"+match.id+"\n"+sbn.getKey()+"\n"+date).getBytes(StandardCharsets.UTF_8)).toString();

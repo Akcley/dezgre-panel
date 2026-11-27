@@ -10,7 +10,7 @@ import static org.junit.Assert.*;
 public class UniversalPayRuleTest {
     private JSONObject rule(String pkg,String mode,String body)throws Exception{
         return new JSONObject().put("version",3).put("packageName",pkg).put("mode",mode).put("title","Pago recibido")
-          .put("incomingMarker","Pago recibido").put("templates",new JSONArray().put(body)).put("currency","PEN").put("senderLabel",true)
+          .put("incomingMarker","Pago recibido").put("amountMarker","S/").put("templates",new JSONArray().put(body)).put("currency","PEN").put("senderLabel",true)
           .put("revision","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     }
     @Test public void newProviderFromConfiguration()throws Exception{
@@ -32,6 +32,23 @@ public class UniversalPayRuleTest {
         assertNull(p.parse("Pago recibido","Ana Per* abonó S/ 10 a Persona Privada",hash));
         assertNull(p.parse("Pago recibido","Ana Per* abonó S/ 10 a Empresa Norte",""));
         assertNull(UniversalPayRule.from(rule("test.mixed.bank","IDENTIFIED_BUSINESS_RECEIVER","S/ {amount}")));
+    }
+    @Test public void differentCurrencyMarkersAndSharedPackage()throws Exception{
+        String pkg="test.shared.bank";
+        JSONObject one=rule(pkg,"EXCLUSIVE_BUSINESS_APP","{sender} abonó S/ {amount}");
+        JSONObject two=rule(pkg,"EXCLUSIVE_BUSINESS_APP","Recibiste {amount} soles").put("amountMarker","soles");
+        assertNotNull(UniversalPayRule.from(two));
+        assertEquals(10950L,UniversalPayRule.from(two).parse("Pago recibido","Recibiste 109.50 soles","").cents);
+        assertNull(UniversalPayRule.from(two.put("amountMarker","PEN")));
+        two.put("amountMarker","soles");
+        PayCapture.Account a=new PayCapture.Account(new JSONObject().put("provider","TEST1").put("consented",true),one);
+        PayCapture.Account b=new PayCapture.Account(new JSONObject().put("provider","TEST2").put("consented",true),two);
+        String hash=NotificationSoundCache.hash("test");
+        assertSame(a,PayNotificationListener.select(java.util.Arrays.asList(a,b),pkg,"Pago recibido","Ana Per* abonó S/ 10",x->hash).account);
+        assertSame(b,PayNotificationListener.select(java.util.Arrays.asList(a,b),pkg,"Pago recibido","Recibiste 10 soles",x->hash).account);
+        assertNull(PayNotificationListener.select(java.util.Arrays.asList(a,a),pkg,"Pago recibido","Ana Per* abonó S/ 10",x->hash));
+        assertNull(PayNotificationListener.select(java.util.Arrays.asList(a,b),"test.other.bank","Pago recibido","Recibiste 10 soles",x->hash));
+        assertNull(PayNotificationListener.select(java.util.Arrays.asList(a,b),pkg,"Pago recibido","Recibiste 10 soles",x->""));
     }
     @Test public void rejectUnsafeTemplates()throws Exception{
         assertNull(UniversalPayRule.from(rule("test.synthetic.bank","EXCLUSIVE_BUSINESS_APP","OTP S/ {amount}")));
