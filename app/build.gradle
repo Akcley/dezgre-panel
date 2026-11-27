@@ -42,7 +42,9 @@ android {
         debug {
             applicationIdSuffix '.preview'
             versionNameSuffix '-preview'
-            if (previewKeystore) {
+            if (System.getenv('DEZGRE_UNSIGNED_BUILD') == '1') {
+                signingConfig null
+            } else if (previewKeystore) {
                 signingConfig signingConfigs.previewStable
             }
         }
