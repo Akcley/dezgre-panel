@@ -36,8 +36,8 @@ jobs:
       - name: Test and compile unsigned APK
         env:
           DEZGRE_UNSIGNED_BUILD: '1'
-          DEZGRE_VERSION_CODE: '193'
-          DEZGRE_VERSION_NAME: '0.1.37'
+          DEZGRE_VERSION_CODE: '194'
+          DEZGRE_VERSION_NAME: '0.1.38'
         run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
       - name: Prepare unsigned APK and official Android signing utility
         run: |
@@ -45,15 +45,15 @@ jobs:
           mkdir -p owner-signing
           SDKTOOLS="$ANDROID_HOME/build-tools/35.0.0"
           test -s app/build/outputs/apk/debug/app-debug-unsigned.apk
-          "$SDKTOOLS/zipalign" -P 16 -f 4 app/build/outputs/apk/debug/app-debug-unsigned.apk owner-signing/DEZGRE-Mobile-v0.1.37-unsigned.apk
-          "$SDKTOOLS/zipalign" -P 16 -c 4 owner-signing/DEZGRE-Mobile-v0.1.37-unsigned.apk
+          "$SDKTOOLS/zipalign" -P 16 -f 4 app/build/outputs/apk/debug/app-debug-unsigned.apk owner-signing/DEZGRE-Mobile-v0.1.38-unsigned.apk
+          "$SDKTOOLS/zipalign" -P 16 -c 4 owner-signing/DEZGRE-Mobile-v0.1.38-unsigned.apk
           cp "$SDKTOOLS/lib/apksigner.jar" owner-signing/apksigner.jar
-          "$SDKTOOLS/aapt" dump badging owner-signing/DEZGRE-Mobile-v0.1.37-unsigned.apk > owner-signing/manifest-info.txt
+          "$SDKTOOLS/aapt" dump badging owner-signing/DEZGRE-Mobile-v0.1.38-unsigned.apk > owner-signing/manifest-info.txt
           git rev-parse HEAD > owner-signing/source-commit.txt
-          (cd owner-signing && sha256sum DEZGRE-Mobile-v0.1.37-unsigned.apk apksigner.jar > SHA256SUMS)
+          (cd owner-signing && sha256sum DEZGRE-Mobile-v0.1.38-unsigned.apk apksigner.jar > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: DEZGRE-Mobile-v0.1.37-owner-signing
+          name: DEZGRE-Mobile-v0.1.38-owner-signing
           path: owner-signing/
           if-no-files-found: error
           retention-days: 7

@@ -56,7 +56,7 @@ final class PayCapture {
             version=a.optInt("version");mode=a.optString("mode");title=PayNoticeParser.normalize(a.optString("title"));suffix=PayNoticeParser.normalize(a.optString("discardSuffix"));
             pkg=a.optString("packageName");incoming=PayNoticeParser.normalize(a.optString("incomingMarker"));
             amount=PayNoticeParser.normalize(a.optString("amountMarker"));receiver=PayNoticeParser.normalize(a.optString("receiverMarker"));
-            signature=NotificationSoundCache.hash(provider+"\n"+pkg+"\n"+incoming+"\n"+amount+"\n"+receiver+(version==2?"\n2\n"+mode+"\n"+title+"\n"+suffix:""));
+            signature=NotificationSoundCache.hash(provider+"\n"+pkg+"\n"+incoming+"\n"+amount+"\n"+receiver+(version==2?"\n2\n"+mode+"\n"+title+"\n"+suffix+"\nreceipt-verification-v1":""));
         }
     }
     static List<Account> accounts(JSONObject j){
