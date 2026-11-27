@@ -1,0 +1,46 @@
+name: Publish owner-signed Mobile 0.1.37
+on:
+  push:
+    branches: [mobile-app-v1-build]
+    paths:
+      - 'release/0.1.37/chunks/**'
+      - '.github/workflows/publish-owner-signed-0.1.37.yml'
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: DEZGRE-Mobile-v0.1.37-owner-signing
+          run-id: 46056438330
+          github-token: ${{ github.token }}
+          path: /tmp/dezgre-unsigned
+      - name: Verify exact owner-signed APK
+        run: |
+          set -euo pipefail
+          test "$(cat /tmp/dezgre-unsigned/source-commit.txt)" = 5039e909d3e146ecc9e98fee99b88d7cf5dd2512
+          (cd /tmp/dezgre-unsigned && sha256sum -c SHA256SUMS)
+          mkdir -p dist
+          cat release/0.1.37/chunks/part-* > dist/DEZGRE-Mobile-v0.1.37.apk
+          echo 'b8f0aac4c3c7409ee196392ecede15140f0a0b8f2e3791d3efe7e373e590ef0f  dist/DEZGRE-Mobile-v0.1.37.apk' | sha256sum -c -
+          java -jar /tmp/dezgre-unsigned/apksigner.jar verify --verbose --print-certs dist/DEZGRE-Mobile-v0.1.37.apk > dist/DEZGRE-Mobile-v0.1.37.cert.txt
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' dist/DEZGRE-Mobile-v0.1.37.cert.txt
+          grep -q 'Signer #1 certificate SHA-256 digest: 1d12fc7e42f70234635e3f8c040e81ab0a3ef1ca062cc2a1058650115f6082dd' dist/DEZGRE-Mobile-v0.1.37.cert.txt
+          sha256sum dist/DEZGRE-Mobile-v0.1.37.apk > dist/DEZGRE-Mobile-v0.1.37.apk.sha256
+          unzip -t dist/DEZGRE-Mobile-v0.1.37.apk >/dev/null
+      - name: Publish verified APK
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+Akcley@users.noreply.github.com"
+          git add -f dist/DEZGRE-Mobile-v0.1.37.apk dist/DEZGRE-Mobile-v0.1.37.cert.txt dist/DEZGRE-Mobile-v0.1.37.apk.sha256
+          git commit -m "build: publish verified owner-signed Mobile 0.1.37 [skip ci]"
+          git push origin HEAD:mobile-app-v1-build
