@@ -66,13 +66,12 @@ replace_once(
             validateSession();
         }''',
     '''        setContentView(new DezgrePreloadView(this));
-        if (!StartupPermissionsActivity.reviewed(this)) {
-            if (savedInstanceState == null) {
-                startActivityForResult(new Intent(this, StartupPermissionsActivity.class), StartupPermissionsActivity.REQUEST);
-            }
-            return;
-        }
-        finishStartup();''',
+        if (StartupPermissionsActivity.reviewed(this)) {
+            finishStartup();
+        } else if (savedInstanceState != null) {
+            startupPermissionStep = savedInstanceState.getInt("startupPermissionStep", 0);
+            startupPermissionPending = savedInstanceState.getBoolean("startupPermissionPending", false);
+        }''',
     "saved-session startup",
 )
 
@@ -402,6 +401,55 @@ open_panel_method = '''    private void openRealPanel() {
     }
 
     private boolean startupFinished = false;
+    private int startupPermissionStep = 0;
+    private boolean startupPermissionPending = false;
+    private static final int STARTUP_PUSH = 7411, STARTUP_CAMERA = 7412;
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        if (!startupFinished && !startupPermissionPending) {
+            getWindow().getDecorView().post(this::requestNextStartupPermission);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putInt("startupPermissionStep", startupPermissionStep);
+        state.putBoolean("startupPermissionPending", startupPermissionPending);
+        super.onSaveInstanceState(state);
+    }
+
+    private void requestNextStartupPermission() {
+        if (startupFinished || startupPermissionPending || isFinishing() || isDestroyed()) return;
+        if (StartupPermissionsActivity.reviewed(this)) {
+            finishStartup();
+            return;
+        }
+        if (startupPermissionStep == 0) {
+            startupPermissionStep = 1;
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startupPermissionPending = true;
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, STARTUP_PUSH);
+                return;
+            }
+        }
+        if (startupPermissionStep == 1) {
+            startupPermissionStep = 2;
+            if (getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY) &&
+                    checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startupPermissionPending = true;
+                requestPermissions(new String[]{android.Manifest.permission.CAMERA}, STARTUP_CAMERA);
+                return;
+            }
+        }
+        // SMS and notification-listener access remain part of their explicit business setup.
+        StartupPermissionsActivity.markReviewed(this);
+        notificationPermissionResolvedThisLaunch = true;
+        new PushDiagnosticsStore(this).recordPermission(DezgreNotificationManager.hasPermission(this));
+        finishStartup();
+    }
 
     private void finishStartup() {
         if (startupFinished) return;
@@ -416,14 +464,13 @@ open_panel_method = '''    private void openRealPanel() {
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == StartupPermissionsActivity.REQUEST) finishStartup();
-    }
-
-    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == STARTUP_PUSH || requestCode == STARTUP_CAMERA) {
+            startupPermissionPending = false;
+            getWindow().getDecorView().post(this::requestNextStartupPermission);
+            return;
+        }
         if (requestCode != DezgreNotificationManager.REQUEST_NOTIFICATIONS) return;
         notificationPermissionResolvedThisLaunch = true;
         new PushDiagnosticsStore(this).recordPermission(DezgreNotificationManager.hasPermission(this));

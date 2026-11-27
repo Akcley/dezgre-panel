@@ -11,6 +11,8 @@ public class StartupPermissionsActivityTest {
         context.getSharedPreferences("dezgre_permissions_onboarding",0).edit().clear().commit();
         assertFalse(StartupPermissionsActivity.reviewed(context));
         context.getSharedPreferences("dezgre_permissions_onboarding",0).edit().putBoolean("reviewed_v1",true).commit();
+        assertFalse(StartupPermissionsActivity.reviewed(context));
+        StartupPermissionsActivity.markReviewed(context);
         assertTrue(StartupPermissionsActivity.reviewed(context));
         context.getSharedPreferences("dezgre_permissions_onboarding",0).edit().clear().commit();
     }
