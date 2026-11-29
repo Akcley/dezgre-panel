@@ -19,37 +19,89 @@ import org.json.JSONObject;
 
 /** Never inventories applications or reads historical notifications. New notices only. */
 public final class PayNotificationListener extends NotificationListenerService {
-    private static final long MAX_AGE=180000, REFRESH_MS=120000;
+    private static final long REFRESH_MS=120000, OFFLINE_LEASE_MS=24L*60*60*1000;
     private static volatile PayNotificationListener active;
     private final java.util.concurrent.atomic.AtomicBoolean refreshing=new java.util.concurrent.atomic.AtomicBoolean();
-    static void requestRefresh(){PayNotificationListener l=active;if(l!=null){l.timer.removeCallbacks(l.refresh);l.timer.post(l.refresh);}}
     private final Handler timer=new Handler(Looper.getMainLooper());
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     private volatile Snapshot snapshot=null;
     private volatile boolean connected=false;
+    private android.net.ConnectivityManager connectivity;
+    private android.net.ConnectivityManager.NetworkCallback networkCallback;
+    static void requestRefresh(android.content.Context context){
+        PayNotificationListener l=active;
+        if(l!=null&&l.connected){l.timer.removeCallbacks(l.refresh);l.timer.post(l.refresh);}
+        else if(PayCapture.hasPermission(context)&&android.os.Build.VERSION.SDK_INT>=24){
+            try{requestRebind(new android.content.ComponentName(context,PayNotificationListener.class));}catch(Exception ignored){}
+        }
+        if(PayCapture.hasPermission(context))PayRecoveryWorker.schedule(context);
+    }
     private static final class Snapshot{
         final String scope;final List<PayCapture.Account> accounts;final long timestamp;
-        Snapshot(String scope,List<PayCapture.Account> accounts){this.scope=scope;this.accounts=accounts;timestamp=SystemClock.elapsedRealtime();}
+        Snapshot(String scope,List<PayCapture.Account> accounts,long timestamp){this.scope=scope;this.accounts=accounts;this.timestamp=timestamp;}
+        boolean valid(String expected,long now){return scope.equals(expected)&&now>=timestamp&&now-timestamp<=OFFLINE_LEASE_MS;}
     }
+    private android.content.SharedPreferences cache(){return getSharedPreferences("dezgre_pay_authorized_config_v1",MODE_PRIVATE);}
+    private Snapshot readSnapshot(String scope,JSONObject j,long timestamp){
+        if(j==null||j.optInt("catalogVersion")!=1||j.optJSONArray("accounts")==null||!(j.opt("captureEnabled") instanceof Boolean))return null;
+        List<PayCapture.Account> accounts=new ArrayList<>();
+        if(j.optBoolean("captureEnabled"))for(PayCapture.Account a:PayCapture.accounts(j))
+            if(a.enabled&&a.consented&&!PayCapture.receiverHash(this,scope,a).isEmpty()){PayCapture.captureSince(this,scope,a);accounts.add(a);}
+        return new Snapshot(scope,accounts,timestamp);
+    }
+    private void restore(){
+        String scope=PayCapture.scope(PayCapture.bearer(this));
+        if(scope.isEmpty()||!scope.equals(cache().getString("scope",""))||!PayCapture.hasPermission(this))return;
+        try{
+            Snapshot s=readSnapshot(scope,new JSONObject(cache().getString("config","")),cache().getLong("timestamp",0));
+            if(s!=null&&s.valid(scope,System.currentTimeMillis()))snapshot=s;
+        }catch(Exception ignored){}
+    }
+    private void clearSnapshot(){snapshot=null;cache().edit().clear().commit();}
     private final Runnable refresh=new Runnable(){public void run(){
         if(!connected)return;
-        if(!refreshing.compareAndSet(false,true)){timer.postDelayed(this,REFRESH_MS);return;}
+        timer.removeCallbacks(this);timer.postDelayed(this,REFRESH_MS);
+        if(!refreshing.compareAndSet(false,true))return;
+        // Review active notices even if the server is temporarily unavailable.
+        recoverActive();
         executor.execute(()->{
             try{
                 String token=PayCapture.bearer(PayNotificationListener.this),scope=PayCapture.scope(token);
-                if(scope.isEmpty()||!PayCapture.hasPermission(PayNotificationListener.this)){snapshot=null;return;}
-                JSONObject j=PayCapture.request(token,null);
-                List<PayCapture.Account> accounts=new ArrayList<>();
-                if(j.optBoolean("captureEnabled"))for(PayCapture.Account a:PayCapture.accounts(j))
-                    if(a.enabled&&a.consented&&!PayCapture.receiverHash(PayNotificationListener.this,scope,a).isEmpty())accounts.add(a);
-                snapshot=connected&&scope.equals(PayCapture.scope(PayCapture.bearer(PayNotificationListener.this)))?new Snapshot(scope,accounts):null;
-            }catch(Exception ignored){snapshot=null;}finally{refreshing.set(false);}
+                if(scope.isEmpty()||!PayCapture.hasPermission(PayNotificationListener.this)){clearSnapshot();return;}
+                JSONObject j=PayCapture.request(PayNotificationListener.this,token,null);
+                long now=System.currentTimeMillis();Snapshot fresh=readSnapshot(scope,j,now);
+                if(fresh==null)throw new java.io.IOException("Invalid catalog");
+                if(connected&&scope.equals(PayCapture.scope(PayCapture.bearer(PayNotificationListener.this)))&&PayCapture.hasPermission(PayNotificationListener.this)){
+                    // Persist server configuration, not notification contents. Only authorized accounts enter the snapshot.
+                    cache().edit().putString("scope",scope).putString("config",j.toString()).putLong("timestamp",now).commit();
+                    snapshot=fresh;timer.post(()->recoverActive());
+                }
+            }catch(ApiClient.ApiException error){
+                if((error.status==401||error.status==403)&&PayCapture.scope(PayCapture.bearer(PayNotificationListener.this)).isEmpty())clearSnapshot();
+            }catch(Exception ignored){}finally{refreshing.set(false);}
         });
-        timer.postDelayed(this,REFRESH_MS);
     }};
-    @Override public void onListenerConnected(){connected=true;active=this;timer.removeCallbacks(refresh);timer.post(refresh);}
-    @Override public void onListenerDisconnected(){if(active==this)active=null;connected=false;snapshot=null;timer.removeCallbacks(refresh);}
-    @Override public void onDestroy(){if(active==this)active=null;connected=false;snapshot=null;timer.removeCallbacksAndMessages(null);executor.shutdownNow();super.onDestroy();}
+    private void recoverActive(){
+        if(!connected||!PayCapture.hasPermission(this))return;
+        try{StatusBarNotification[] notices=getActiveNotifications();if(notices!=null)for(StatusBarNotification n:notices)process(n,true);}catch(Exception ignored){}
+    }
+    @Override public void onListenerConnected(){
+        connected=true;active=this;restore();
+        connectivity=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+        if(connectivity!=null&&networkCallback==null){
+            networkCallback=new android.net.ConnectivityManager.NetworkCallback(){@Override public void onAvailable(android.net.Network network){requestRefresh(PayNotificationListener.this);}};
+            try{if(android.os.Build.VERSION.SDK_INT>=24)connectivity.registerDefaultNetworkCallback(networkCallback);
+                else connectivity.registerNetworkCallback(new android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),networkCallback);
+            }catch(Exception ignored){networkCallback=null;}
+        }
+        PayRecoveryWorker.schedule(this);requestRefresh(this);
+    }
+    private void unregisterNetwork(){if(connectivity!=null&&networkCallback!=null)try{connectivity.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}networkCallback=null;}
+    @Override public void onListenerDisconnected(){
+        if(active==this)active=null;connected=false;snapshot=null;timer.removeCallbacks(refresh);unregisterNetwork();
+        timer.postDelayed(()->{if(!connected&&PayCapture.hasPermission(this))requestRefresh(this);},15000);
+    }
+    @Override public void onDestroy(){if(active==this)active=null;connected=false;snapshot=null;unregisterNetwork();timer.removeCallbacksAndMessages(null);executor.shutdownNow();super.onDestroy();}
 
     interface ReceiverHashes { String get(PayCapture.Account account); }
     static final class Match {
@@ -77,10 +129,11 @@ public final class PayNotificationListener extends NotificationListenerService {
         return selected;
     }
 
-    @Override public void onNotificationPosted(StatusBarNotification sbn){
+    @Override public void onNotificationPosted(StatusBarNotification sbn){process(sbn,false);}
+    private void process(StatusBarNotification sbn,boolean recovery){
         if(sbn==null||!connected)return;
         Snapshot s=snapshot;
-        if(s==null||SystemClock.elapsedRealtime()-s.timestamp>MAX_AGE||!PayCapture.hasPermission(this))return;
+        if(s==null||!s.valid(PayCapture.scope(PayCapture.bearer(this)),System.currentTimeMillis())||!PayCapture.hasPermission(this))return;
         if(!s.scope.equals(PayCapture.scope(PayCapture.bearer(this))))return;
         String pkg=sbn.getPackageName();
         if(pkg==null||getPackageName().equals(pkg))return;
@@ -100,8 +153,9 @@ public final class PayNotificationListener extends NotificationListenerService {
         long cents=selected.payment.cents;
         String sender=selected.payment.sender,verificationCode=selected.payment.verificationCode;
         long now=System.currentTimeMillis(),date=n.when>0?n.when:sbn.getPostTime();
-        if(date>now+120000||date<now-7L*86400000)return;
-        String eventId=UUID.nameUUIDFromBytes((s.scope+"\n"+match.id+"\n"+sbn.getKey()+"\n"+date).getBytes(StandardCharsets.UTF_8)).toString();
+        if(date>now+120000||date<now-7L*86400000||sbn.getPostTime()<PayCapture.captureSince(this,s.scope,match))return;
+        String eventId=PayDeliveryState.eventId(s.scope,match.id,sbn.getKey(),date);
+        if(PayDeliveryState.acknowledged(this,eventId))return;
         Data data=new Data.Builder().putString("scope",s.scope).putString("accountId",match.id)
             .putString("adapter",match.signature).putString("eventId",eventId)
             .putInt("adapterVersion",match.version).putLong("amountCents",cents).putLong("occurredAt",date)

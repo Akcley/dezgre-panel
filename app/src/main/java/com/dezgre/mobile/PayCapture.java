@@ -93,10 +93,18 @@ final class PayCapture {
         return value.startsWith(prefix)&&value.length()==prefix.length()+64?value.substring(prefix.length()):"";
     }
     static boolean approve(Context c,String scope,Account account,String hash){
-        return !scope.isEmpty()&&hash.length()==64&&prefs(c).edit()
-            .putString(scope+"."+account.id,account.signature+":"+hash).commit();
+        if(scope.isEmpty()||hash.length()!=64)return false;
+        String key=scope+"."+account.id;
+        return prefs(c).edit().putString(key,account.signature+":"+hash)
+            .putLong(key+".since",System.currentTimeMillis()).commit();
     }
-    static void revoke(Context c,String scope,Account account){prefs(c).edit().remove(scope+"."+account.id).commit();}
+    static synchronized long captureSince(Context c,String scope,Account a){
+        if(receiverHash(c,scope,a).isEmpty())return Long.MAX_VALUE;
+        String key=scope+"."+a.id+".since";long since=prefs(c).getLong(key,0);
+        if(since==0){since=System.currentTimeMillis();if(!prefs(c).edit().putLong(key,since).commit())return Long.MAX_VALUE;}
+        return since;
+    }
+    static void revoke(Context c,String scope,Account account){prefs(c).edit().remove(scope+"."+account.id).remove(scope+"."+account.id+".since").commit();}
     static JSONObject request(String bearer,JSONObject body)throws Exception{
         if(scope(bearer).isEmpty())throw new ApiClient.ApiException(401,"DEVICE_SESSION_REQUIRED","Sesión móvil requerida");
         ApiClient api=new ApiClient();
@@ -115,15 +123,37 @@ final class PayCapture {
             return result.get();
         }finally{api.shutdown();}
     }
-    static JSONObject hello(String bearer)throws Exception{
+    static JSONObject request(Context context,String bearer,JSONObject body)throws Exception{
+        String expected=scope(bearer);
+        if(expected.isEmpty())throw new ApiClient.ApiException(401,"DEVICE_SESSION_REQUIRED","Sesión móvil requerida");
+        try{return request(bearer,body);}catch(ApiClient.ApiException error){
+            if(error.status!=401)throw error;
+            String current=bearer(context);
+            if(!expected.equals(scope(current)))throw error;
+            if(!current.equals(bearer))return request(current,body);
+            ApiClient api=new ApiClient();CountDownLatch done=new CountDownLatch(1);AtomicReference<String> refreshed=new AtomicReference<>();
+            try{
+                MobileSessionCoordinator.refresh(context,api,new SecureTokenStore(context),new MobileSessionCoordinator.RefreshCallback(){
+                    public void onSuccess(String access){refreshed.set(access);done.countDown();}
+                    public void onAuthRequired(){done.countDown();}
+                    public void onTemporaryFailure(){done.countDown();}
+                });
+                if(!done.await(45,TimeUnit.SECONDS))throw new java.io.IOException("Refresh timeout");
+                String access=refreshed.get();
+                if(access==null||!expected.equals(scope(access))||!expected.equals(scope(bearer(context))))throw error;
+                return request(access,body);
+            }finally{api.shutdown();}
+        }
+    }
+    static JSONObject hello(Context context,String bearer)throws Exception{
         JSONObject j=new JSONObject();
         j.put("action","hello");j.put("label",Build.MANUFACTURER+" "+Build.MODEL);
-        return request(bearer,j);
+        return request(context,bearer,j);
     }
-    static boolean consent(String bearer,Account account,boolean accepted)throws Exception{
+    static boolean consent(Context context,String bearer,Account account,boolean accepted)throws Exception{
         JSONObject j=new JSONObject();
         j.put("action","consent");j.put("accountId",account.id);j.put("accept",accepted);
         if(accepted){j.put("businessOnly",true);j.put("permissionGranted",true);if(account.version==2){j.put("adapterVersion",2);j.put("exclusiveApp",true);}else if(account.version==3&&account.rule!=null){j.put("adapterVersion",3);j.put("adapterRevision",account.rule.revision);j.put(account.receiverRequired()?"receiverIdentified":"exclusiveApp",true);}}
-        return request(bearer,j).optBoolean("ok");
+        return request(context,bearer,j).optBoolean("ok");
     }
 }

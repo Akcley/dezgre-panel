@@ -40,7 +40,7 @@ public final class PaySetupActivity extends Activity {
             try{
                 String bearer=PayCapture.bearer(activity),scope=PayCapture.scope(bearer);
                 if(scope.isEmpty())return;
-                JSONObject j=PayCapture.hello(bearer);
+                JSONObject j=PayCapture.hello(activity,bearer);
                 StringBuilder pendingAccounts=new StringBuilder(scope);
                 boolean needed=false;
                 for(PayCapture.Account a:PayCapture.accounts(j))
@@ -110,7 +110,7 @@ public final class PaySetupActivity extends Activity {
         executor.execute(()->{
             try{
                 String token=PayCapture.bearer(this),scope=PayCapture.scope(token);
-                JSONObject result=PayCapture.hello(token);
+                JSONObject result=PayCapture.hello(this,token);
                 List<PayCapture.Account> accounts=PayCapture.accounts(result);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed())return;
@@ -123,7 +123,7 @@ public final class PaySetupActivity extends Activity {
                         boolean active=a.consented&&a.enabled&&!PayCapture.receiverHash(this,scope,a).isEmpty()&&PayCapture.hasPermission(this);
                         accountCard(a,scope,active);
                     }
-                    button("Actualizar",()->{PayNotificationListener.requestRefresh();load();});
+                    button("Actualizar",()->{PayNotificationListener.requestRefresh(this);load();});
                     button("Cerrar",this::finish);
                 });
             }catch(Exception e){runOnUiThread(()->{busy=false;if(!isFinishing()){content.removeAllViews();line("No se pudo consultar DEZGRE PAY. Revisa la sesión y la conexión.");button("Reintentar",this::load);button("Cerrar",this::finish);}});}
@@ -191,23 +191,23 @@ public final class PaySetupActivity extends Activity {
             try{
                 String token=PayCapture.bearer(this);
                 if(scope.equals(PayCapture.scope(token))&&PayCapture.hasPermission(this)){
-                    JSONObject config=PayCapture.request(token,null);
+                    JSONObject config=PayCapture.request(this,token,null);
                     boolean valid=false;
                     for(PayCapture.Account fresh:PayCapture.accounts(config))
                         if(fresh.id.equals(a.id)&&fresh.signature.equals(a.signature)){valid=true;break;}
-                    if(valid&&PayCapture.hasPermission(this)&&scope.equals(PayCapture.scope(PayCapture.bearer(this)))&&PayCapture.consent(token,a,true))
+                    if(valid&&PayCapture.hasPermission(this)&&scope.equals(PayCapture.scope(PayCapture.bearer(this)))&&PayCapture.consent(this,token,a,true))
                         ok=PayCapture.approve(this,scope,a,hash);
                 }
             }catch(Exception ignored){}
             boolean success=ok;
-            runOnUiThread(()->{busy=false;if(!isFinishing()){PayNotificationListener.requestRefresh();Toast.makeText(this,success?"Cuenta autorizada":"No se activó la captura",Toast.LENGTH_LONG).show();load();}});
+            runOnUiThread(()->{busy=false;if(!isFinishing()){PayNotificationListener.requestRefresh(this);Toast.makeText(this,success?"Cuenta autorizada":"No se activó la captura",Toast.LENGTH_LONG).show();load();}});
         });
     }
     private void disable(PayCapture.Account a,String scope){
         if(busy)return;
-        PayCapture.revoke(this,scope,a);PayNotificationListener.requestRefresh();busy=true;
+        PayCapture.revoke(this,scope,a);PayNotificationListener.requestRefresh(this);busy=true;
         executor.execute(()->{
-            try{String token=PayCapture.bearer(this);if(scope.equals(PayCapture.scope(token)))PayCapture.consent(token,a,false);}catch(Exception ignored){}
+            try{String token=PayCapture.bearer(this);if(scope.equals(PayCapture.scope(token)))PayCapture.consent(this,token,a,false);}catch(Exception ignored){}
             runOnUiThread(()->{busy=false;if(!isFinishing())load();});
         });
     }

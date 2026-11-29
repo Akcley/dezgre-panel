@@ -516,7 +516,7 @@ public final class PanelWebActivity extends Activity {
     protected void onResume() {
         super.onResume();
         payForeground=new java.lang.ref.WeakReference<>(this);
-        PayNotificationListener.requestRefresh();
+        PayNotificationListener.requestRefresh(this);
         payHandler.removeCallbacks(payPoll);payHandler.post(payPoll);
         if (new SecureSmsGatewayStore(this).isPaired() && !SmsNativeSentSync.hasReadPermission(this)) {
             android.content.SharedPreferences permissions=getSharedPreferences("sms_native_sync_permissions",MODE_PRIVATE);

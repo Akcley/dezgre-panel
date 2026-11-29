@@ -17,14 +17,22 @@ public final class PayUploadWorker extends Worker {
         String token=PayCapture.bearer(c),scope=PayCapture.scope(token);
         String expected=getInputData().getString("scope");
         long when=getInputData().getLong("occurredAt",0);
-        if(scope.isEmpty()||!scope.equals(expected)||!PayCapture.hasPermission(c)||when<System.currentTimeMillis()-7L*86400000)return Result.success();
+        if(PayDeliveryState.acknowledged(c,getInputData().getString("eventId")))return Result.success();
+        if(scope.isEmpty())return Result.retry();
+        if(!scope.equals(expected)||!PayCapture.hasPermission(c))return Result.success();
         try{
-            JSONObject config=PayCapture.request(token,null);
-            if(!config.optBoolean("captureEnabled"))return Result.success();
+            JSONObject config=PayCapture.request(c,token,null);
+            if(config.optInt("catalogVersion")!=1||config.optJSONArray("accounts")==null||!(config.opt("captureEnabled") instanceof Boolean))return Result.retry();
+            if(!config.optBoolean("captureEnabled"))return Result.retry();
             PayCapture.Account match=null;
             for(PayCapture.Account a:PayCapture.accounts(config))
                 if(a.id.equals(getInputData().getString("accountId"))&&a.signature.equals(getInputData().getString("adapter"))&&a.consented&&a.enabled&&a.version==getInputData().getInt("adapterVersion",1))match=a;
-            if(match==null||PayCapture.receiverHash(c,scope,match).isEmpty())return Result.success();
+            if(match==null){
+                org.json.JSONArray rows=config.optJSONArray("accounts");boolean assigned=false;
+                for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&row.optString("id").equals(getInputData().getString("accountId"))){assigned=true;break;}}
+                return assigned?Result.retry():Result.success(); // An authoritative catalog can revoke a binding.
+            }
+            if(PayCapture.receiverHash(c,scope,match).isEmpty())return Result.retry();
             if(!scope.equals(PayCapture.scope(PayCapture.bearer(c)))||!PayCapture.hasPermission(c))return Result.success();
             long cents=getInputData().getLong("amountCents",0);
             if(cents<1||cents>100000000)return Result.success();
@@ -49,10 +57,11 @@ public final class PayUploadWorker extends Worker {
                 String code=getInputData().getString("paymentVerificationCode");
                 if(match.rule.receiptAllowed()&&code!=null&&code.matches("[0-9]{3}"))event.put("paymentVerificationCode",code);
             }
-            PayCapture.request(token,event);
-            return Result.success();
+            JSONObject ack=PayCapture.request(c,PayCapture.bearer(c),event);
+            if(!PayDeliveryState.confirmed(ack))return Result.retry();
+            return PayDeliveryState.markAcknowledged(c,getInputData().getString("eventId"))?Result.success():Result.retry();
         }catch(ApiClient.ApiException error){
-            if(error.status==400||error.status==403||error.status==404||error.status==409||error.status==413)return Result.success();
+            // A generic HTTP error is not a payment acknowledgement. Revalidate on retry.
             return Result.retry();
         }catch(Exception ignored){return Result.retry();}
     }
