@@ -77,7 +77,7 @@ public final class PayNotificationListener extends NotificationListenerService {
                     snapshot=fresh;timer.post(()->recoverActive());
                 }
             }catch(ApiClient.ApiException error){
-                if((error.status==401||error.status==403)&&PayCapture.scope(PayCapture.bearer(PayNotificationListener.this)).isEmpty())clearSnapshot();
+                if(error.status==403||(error.status==401&&PayCapture.scope(PayCapture.bearer(PayNotificationListener.this)).isEmpty()))clearSnapshot();
             }catch(Exception ignored){}finally{refreshing.set(false);}
         });
     }};

@@ -1,6 +1,6 @@
 package com.dezgre.mobile;
 import android.content.Context;
-import androidx.test.core.app.ApplicationProvider;
+import org.robolectric.RuntimeEnvironment;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -31,7 +31,7 @@ public class PayDeliveryStateTest {
         assertFalse(PayDeliveryState.withinCaptureWindow(now-2000,now-1000,now,now));
     }
     @Test public void acknowledgementSurvivesNewRead(){
-        Context c=ApplicationProvider.getApplicationContext();String id=PayDeliveryState.eventId("s","a","n",1);
+        Context c=RuntimeEnvironment.getApplication();String id=PayDeliveryState.eventId("s","a","n",1);
         assertFalse(PayDeliveryState.acknowledged(c,id));assertTrue(PayDeliveryState.markAcknowledged(c,id));
         assertTrue(PayDeliveryState.acknowledged(c.getApplicationContext(),id));
     }

@@ -96,7 +96,7 @@ final class PayCapture {
         if(scope.isEmpty()||hash.length()!=64)return false;
         String key=scope+"."+account.id;
         return prefs(c).edit().putString(key,account.signature+":"+hash)
-            .putLong(key+".since",System.currentTimeMillis()).commit();
+            .putLong(key+".since",System.currentTimeMillis()).remove(key+".revoked").commit();
     }
     static synchronized long captureSince(Context c,String scope,Account a){
         if(receiverHash(c,scope,a).isEmpty())return Long.MAX_VALUE;
@@ -109,7 +109,8 @@ final class PayCapture {
         }
         return since;
     }
-    static void revoke(Context c,String scope,Account account){prefs(c).edit().remove(scope+"."+account.id).remove(scope+"."+account.id+".since").commit();}
+    static boolean locallyRevoked(Context c,String scope,String accountId){return prefs(c).getBoolean(scope+"."+accountId+".revoked",false);}
+    static void revoke(Context c,String scope,Account account){String key=scope+"."+account.id;prefs(c).edit().remove(key).remove(key+".since").putBoolean(key+".revoked",true).commit();}
     static JSONObject request(String bearer,JSONObject body)throws Exception{
         if(scope(bearer).isEmpty())throw new ApiClient.ApiException(401,"DEVICE_SESSION_REQUIRED","Sesión móvil requerida");
         ApiClient api=new ApiClient();

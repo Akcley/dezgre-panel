@@ -19,7 +19,7 @@ public final class PayUploadWorker extends Worker {
         long when=getInputData().getLong("occurredAt",0);
         if(PayDeliveryState.acknowledged(c,getInputData().getString("eventId")))return Result.success();
         if(scope.isEmpty())return Result.retry();
-        if(!scope.equals(expected)||!PayCapture.hasPermission(c))return Result.success();
+        if(!scope.equals(expected)||!PayCapture.hasPermission(c)||PayCapture.locallyRevoked(c,scope,getInputData().getString("accountId")))return Result.success();
         try{
             JSONObject config=PayCapture.request(c,token,null);
             if(config.optInt("catalogVersion")!=1||config.optJSONArray("accounts")==null||!(config.opt("captureEnabled") instanceof Boolean))return Result.retry();
