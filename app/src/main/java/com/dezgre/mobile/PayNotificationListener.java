@@ -17,9 +17,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
-/** Never inventories applications or reads historical notifications. New notices only. */
+/** Processes live and still-active authorized notices; no app inventory or dismissed history. */
 public final class PayNotificationListener extends NotificationListenerService {
-    private static final long REFRESH_MS=120000, OFFLINE_LEASE_MS=24L*60*60*1000;
+    private static final long REFRESH_MS=120000;
     private static volatile PayNotificationListener active;
     private final java.util.concurrent.atomic.AtomicBoolean refreshing=new java.util.concurrent.atomic.AtomicBoolean();
     private final Handler timer=new Handler(Looper.getMainLooper());
@@ -39,7 +39,7 @@ public final class PayNotificationListener extends NotificationListenerService {
     private static final class Snapshot{
         final String scope;final List<PayCapture.Account> accounts;final long timestamp;
         Snapshot(String scope,List<PayCapture.Account> accounts,long timestamp){this.scope=scope;this.accounts=accounts;this.timestamp=timestamp;}
-        boolean valid(String expected,long now){return scope.equals(expected)&&now>=timestamp&&now-timestamp<=OFFLINE_LEASE_MS;}
+        boolean valid(String expected,long now){return PayDeliveryState.leaseValid(scope,expected,timestamp,now);}
     }
     private android.content.SharedPreferences cache(){return getSharedPreferences("dezgre_pay_authorized_config_v1",MODE_PRIVATE);}
     private Snapshot readSnapshot(String scope,JSONObject j,long timestamp){
@@ -153,7 +153,7 @@ public final class PayNotificationListener extends NotificationListenerService {
         long cents=selected.payment.cents;
         String sender=selected.payment.sender,verificationCode=selected.payment.verificationCode;
         long now=System.currentTimeMillis(),date=n.when>0?n.when:sbn.getPostTime();
-        if(date>now+120000||date<now-7L*86400000||sbn.getPostTime()<PayCapture.captureSince(this,s.scope,match))return;
+        if(!PayDeliveryState.withinCaptureWindow(date,sbn.getPostTime(),PayCapture.captureSince(this,s.scope,match),now))return;
         String eventId=PayDeliveryState.eventId(s.scope,match.id,sbn.getKey(),date);
         if(PayDeliveryState.acknowledged(this,eventId))return;
         Data data=new Data.Builder().putString("scope",s.scope).putString("accountId",match.id)

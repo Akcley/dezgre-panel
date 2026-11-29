@@ -22,6 +22,14 @@ public class PayDeliveryStateTest {
         assertTrue(PayDeliveryState.confirmed(new JSONObject().put("accepted",true)));
         assertTrue(PayDeliveryState.confirmed(new JSONObject().put("duplicate",true)));
     }
+    @Test public void cacheAndRecoveryRespectConsent(){
+        long now=1700000000000L;
+        assertTrue(PayDeliveryState.leaseValid("scope","scope",now-3600000,now));
+        assertFalse(PayDeliveryState.leaseValid("scope","other",now-3600000,now));
+        assertFalse(PayDeliveryState.leaseValid("scope","scope",now-25L*3600000,now));
+        assertTrue(PayDeliveryState.withinCaptureWindow(now-2000,now-1000,now-3000,now));
+        assertFalse(PayDeliveryState.withinCaptureWindow(now-2000,now-1000,now,now));
+    }
     @Test public void acknowledgementSurvivesNewRead(){
         Context c=ApplicationProvider.getApplicationContext();String id=PayDeliveryState.eventId("s","a","n",1);
         assertFalse(PayDeliveryState.acknowledged(c,id));assertTrue(PayDeliveryState.markAcknowledged(c,id));

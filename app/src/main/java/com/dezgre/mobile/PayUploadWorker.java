@@ -23,7 +23,6 @@ public final class PayUploadWorker extends Worker {
         try{
             JSONObject config=PayCapture.request(c,token,null);
             if(config.optInt("catalogVersion")!=1||config.optJSONArray("accounts")==null||!(config.opt("captureEnabled") instanceof Boolean))return Result.retry();
-            if(!config.optBoolean("captureEnabled"))return Result.retry();
             PayCapture.Account match=null;
             for(PayCapture.Account a:PayCapture.accounts(config))
                 if(a.id.equals(getInputData().getString("accountId"))&&a.signature.equals(getInputData().getString("adapter"))&&a.consented&&a.enabled&&a.version==getInputData().getInt("adapterVersion",1))match=a;
@@ -32,6 +31,7 @@ public final class PayUploadWorker extends Worker {
                 for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&row.optString("id").equals(getInputData().getString("accountId"))){assigned=true;break;}}
                 return assigned?Result.retry():Result.success(); // An authoritative catalog can revoke a binding.
             }
+            if(!config.optBoolean("captureEnabled"))return Result.retry();
             if(PayCapture.receiverHash(c,scope,match).isEmpty())return Result.retry();
             if(!scope.equals(PayCapture.scope(PayCapture.bearer(c)))||!PayCapture.hasPermission(c))return Result.success();
             long cents=getInputData().getLong("amountCents",0);
@@ -57,7 +57,9 @@ public final class PayUploadWorker extends Worker {
                 String code=getInputData().getString("paymentVerificationCode");
                 if(match.rule.receiptAllowed()&&code!=null&&code.matches("[0-9]{3}"))event.put("paymentVerificationCode",code);
             }
-            JSONObject ack=PayCapture.request(c,PayCapture.bearer(c),event);
+            String sendingToken=PayCapture.bearer(c);
+            if(!scope.equals(PayCapture.scope(sendingToken))||!PayCapture.hasPermission(c)||PayCapture.receiverHash(c,scope,match).isEmpty())return Result.retry();
+            JSONObject ack=PayCapture.request(c,sendingToken,event);
             if(!PayDeliveryState.confirmed(ack))return Result.retry();
             return PayDeliveryState.markAcknowledged(c,getInputData().getString("eventId"))?Result.success():Result.retry();
         }catch(ApiClient.ApiException error){

@@ -101,7 +101,12 @@ final class PayCapture {
     static synchronized long captureSince(Context c,String scope,Account a){
         if(receiverHash(c,scope,a).isEmpty())return Long.MAX_VALUE;
         String key=scope+"."+a.id+".since";long since=prefs(c).getLong(key,0);
-        if(since==0){since=System.currentTimeMillis();if(!prefs(c).edit().putLong(key,since).commit())return Long.MAX_VALUE;}
+        if(since==0){
+            since=System.currentTimeMillis();
+            // Existing consent has no historical timestamp. Start at this installed version, not at arbitrary older notices.
+            try{long updated=c.getPackageManager().getPackageInfo(c.getPackageName(),0).lastUpdateTime;if(updated>0&&updated<=since)since=updated;}catch(Exception ignored){}
+            if(!prefs(c).edit().putLong(key,since).commit())return Long.MAX_VALUE;
+        }
         return since;
     }
     static void revoke(Context c,String scope,Account account){prefs(c).edit().remove(scope+"."+account.id).remove(scope+"."+account.id+".since").commit();}
@@ -131,9 +136,9 @@ final class PayCapture {
             String current=bearer(context);
             if(!expected.equals(scope(current)))throw error;
             if(!current.equals(bearer))return request(current,body);
-            ApiClient api=new ApiClient();CountDownLatch done=new CountDownLatch(1);AtomicReference<String> refreshed=new AtomicReference<>();
-            try{
-                MobileSessionCoordinator.refresh(context,api,new SecureTokenStore(context),new MobileSessionCoordinator.RefreshCallback(){
+            CountDownLatch done=new CountDownLatch(1);AtomicReference<String> refreshed=new AtomicReference<>();
+            {
+                MobileSessionCoordinator.refreshForAccess(context,new SecureTokenStore(context),bearer,new MobileSessionCoordinator.RefreshCallback(){
                     public void onSuccess(String access){refreshed.set(access);done.countDown();}
                     public void onAuthRequired(){done.countDown();}
                     public void onTemporaryFailure(){done.countDown();}
@@ -142,7 +147,7 @@ final class PayCapture {
                 String access=refreshed.get();
                 if(access==null||!expected.equals(scope(access))||!expected.equals(scope(bearer(context))))throw error;
                 return request(access,body);
-            }finally{api.shutdown();}
+            }
         }
     }
     static JSONObject hello(Context context,String bearer)throws Exception{

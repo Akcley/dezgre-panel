@@ -18,6 +18,8 @@ final class MobileSessionCoordinator {
         void onComplete(boolean success);
     }
 
+    private static final Object REFRESH_LOCK=new Object();
+    private static final java.util.Map<String,java.util.List<RefreshCallback>> REFRESHING=new java.util.HashMap<>();
     private MobileSessionCoordinator() {}
 
     static String persistAuthResponse(Context context, SecureTokenStore tokenStore, JSONObject json) throws Exception {
@@ -27,58 +29,66 @@ final class MobileSessionCoordinator {
         long accessExpires = json.optLong("expires_in", 0L);
         long refreshExpires = json.optLong("refresh_expires_in", 0L);
         if (access.isEmpty()) throw new IllegalArgumentException("Missing access token");
-        tokenStore.saveSession(access, refresh, accessExpires, refreshExpires);
+        synchronized(REFRESH_LOCK){tokenStore.saveSession(access, refresh, accessExpires, refreshExpires);}
         return access;
     }
 
-    static void refresh(
-            Context context,
-            ApiClient api,
-            SecureTokenStore tokenStore,
-            RefreshCallback callback
-    ) {
-        SecureTokenStore.Session session = tokenStore.loadSession();
-        if (!session.hasRefresh()) {
-            callback.onAuthRequired();
-            return;
-        }
+    static void refresh(Context context,ApiClient api,SecureTokenStore tokenStore,RefreshCallback callback){
+        refreshForAccess(context,tokenStore,null,callback);
+    }
 
-        JSONObject body = new JSONObject();
-        try {
-            body.put("refreshToken", session.refreshToken);
-            body.put("deviceId", MobilePushRegistration.deviceId(context));
-        } catch (Exception ignored) {
-            callback.onTemporaryFailure();
-            return;
-        }
-
-        api.post(REFRESH_ENDPOINT, null, body, new ApiClient.Callback() {
-            @Override
-            public void onSuccess(JSONObject json) {
-                try {
-                    // Refresh tokens are single-use. Persist the rotated token synchronously
-                    // before any navigation or retry can happen.
-                    String access = persistAuthResponse(context, tokenStore, json);
-                    callback.onSuccess(access);
-                } catch (Exception storageError) {
-                    // Secure-storage corruption after a rotation is not recoverable safely.
-                    tokenStore.clear();
-                    callback.onAuthRequired();
-                }
+    /** Serialize single-use refresh tokens across the foreground and payment workers. */
+    static void refreshForAccess(Context context,SecureTokenStore tokenStore,String expectedAccess,RefreshCallback callback){
+        final Context app=context.getApplicationContext();
+        final SecureTokenStore.Session session;
+        synchronized(REFRESH_LOCK){
+            session=tokenStore.loadSession();
+            if(expectedAccess!=null&&session.hasAccess()&&!expectedAccess.equals(session.accessToken)){
+                callback.onSuccess(session.accessToken);return;
             }
-
-            @Override
-            public void onError(ApiClient.ApiException error) {
-                if (isTerminalRefreshFailure(error)) {
-                    tokenStore.clear();
-                    callback.onAuthRequired();
-                } else {
-                    // Network, malformed-request, or temporary server failures must not
-                    // destroy a locally valid refresh session.
-                    callback.onTemporaryFailure();
-                }
+            if(!session.hasRefresh()){callback.onAuthRequired();return;}
+            java.util.List<RefreshCallback> pending=REFRESHING.get(session.refreshToken);
+            if(pending!=null){pending.add(callback);return;}
+            pending=new java.util.ArrayList<>();pending.add(callback);REFRESHING.put(session.refreshToken,pending);
+        }
+        JSONObject body=new JSONObject();
+        try{body.put("refreshToken",session.refreshToken);body.put("deviceId",MobilePushRegistration.deviceId(app));}
+        catch(Exception ignored){finishRefresh(session.refreshToken,null,false);return;}
+        final ApiClient ownApi=new ApiClient();
+        ownApi.post(REFRESH_ENDPOINT,null,body,new ApiClient.Callback(){
+            @Override public void onSuccess(JSONObject json){
+                String access=null;boolean terminal=false;
+                try{
+                    synchronized(REFRESH_LOCK){
+                        SecureTokenStore.Session current=tokenStore.loadSession();
+                        if(session.refreshToken.equals(current.refreshToken)){
+                            try{access=persistAuthResponse(app,tokenStore,json);}
+                            catch(Exception storageError){tokenStore.clear();terminal=true;}
+                        }else if(current.hasAccess())access=current.accessToken;
+                        else terminal=true;
+                    }
+                }finally{try{finishRefresh(session.refreshToken,access,terminal);}finally{ownApi.shutdown();}}
+            }
+            @Override public void onError(ApiClient.ApiException error){
+                String access=null;boolean terminal=false;
+                try{
+                    synchronized(REFRESH_LOCK){
+                        SecureTokenStore.Session current=tokenStore.loadSession();
+                        if(!session.refreshToken.equals(current.refreshToken)){
+                            if(current.hasAccess())access=current.accessToken;else terminal=true;
+                        }else if(isTerminalRefreshFailure(error)){tokenStore.clear();terminal=true;}
+                    }
+                }finally{try{finishRefresh(session.refreshToken,access,terminal);}finally{ownApi.shutdown();}}
             }
         });
+    }
+    private static void finishRefresh(String key,String access,boolean terminal){
+        java.util.List<RefreshCallback> callbacks;
+        synchronized(REFRESH_LOCK){callbacks=REFRESHING.remove(key);}
+        if(callbacks==null)return;
+        for(RefreshCallback cb:callbacks)try{
+            if(access!=null)cb.onSuccess(access);else if(terminal)cb.onAuthRequired();else cb.onTemporaryFailure();
+        }catch(Exception ignored){}
     }
 
     static void logout(
