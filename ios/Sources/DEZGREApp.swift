@@ -247,8 +247,18 @@ private struct Store: Identifiable {
         webData.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast){}
     }
     func webLoginReached() {
-        guard panelURL != nil else {return}
+        guard panelURL != nil else{return}
+        let access=tokens["access"] ?? ""
+        let oldDevice=deviceId
         clearSession()
+        // The panel can log out within WKWebView; try to revoke the scoped
+        // APNs registration, even when the panel has already dropped its cookie.
+        if !access.isEmpty {
+            Task {
+                do {_ = try await api.request("DELETE","/notifications/devices/"+oldDevice,bearer:access)}
+                catch {logger.warning("Server must revoke stale APNs registration when the web session expires")}
+            }
+        }
     }
     func retry() async {
         guard !busy else { return }; busy = true; message = ""; hasSession = !tokens.isEmpty
