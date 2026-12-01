@@ -452,7 +452,7 @@ private struct Panel: UIViewRepresentable {
             let js="""
             (()=>{const raw=window.__DEZGRE_INSTALLATION_BASE__||'';
             const prefix=/^\\/(?:[a-zA-Z0-9_-]+(?:\\/[a-zA-Z0-9_-]+)*)$/.test(raw)?raw:'';
-            const path=prefix+'\\(suffix)';
+            const path=prefix+'\(suffix)';
             if(window.location.pathname!==path)window.location.assign(path);
             })();
             """
