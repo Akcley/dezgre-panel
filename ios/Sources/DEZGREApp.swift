@@ -446,7 +446,7 @@ private struct Panel: UIViewRepresentable {
             switch route.kind {
             case .orders:suffix="/panel/pedidos"
             case .connections:suffix="/panel/conexiones"
-            case .none:lastRouteId=route.eventId;return
+            case .home:suffix="/inicio"
             }
             guard let current=webView.url,allowed(current) else {pendingRoute=route;return}
             let js="""
