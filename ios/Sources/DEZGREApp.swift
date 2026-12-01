@@ -508,7 +508,20 @@ private struct Panel: UIViewRepresentable {
                 decisionHandler(action.shouldPerformDownload ? .download : .allow)
             }else{
                 decisionHandler(.cancel)
-                if ["https","mailto","tel","sms"].contains(url.scheme?.lowercased() ?? ""){
+                if url.scheme?.lowercased()=="dezgre",["pay","sms"].contains(url.host?.lowercased() ?? ""),url.path=="/setup" {
+                    let isPay=url.host?.lowercased()=="pay"
+                    let info=isPay
+                      ? "En iPhone puedes gestionar pagos desde el CRM. Apple no permite leer automáticamente las notificaciones de Yape u otras apps bancarias; esa captura permanece en Android."
+                      : "En iPhone puedes usar la configuración web, pero Apple no permite que DEZGRE lea o envíe SMS automáticamente. Los SMS requieren autorización manual."
+                    let alert=UIAlertController(title:isPay ? "DEZGRE PAY en iOS" : "SMS en iOS",message:info,preferredStyle:.alert)
+                    alert.addAction(UIAlertAction(title:"Aceptar",style:.cancel))
+                    alert.addAction(UIAlertAction(title:"Ir a Integraciones",style:.default,handler:{_ in
+                        guard let current=webView.url,let host=current.host,let scheme=current.scheme else{return}
+                        let target=URL(string:scheme+"://"+host+"/panel/integraciones")
+                        if let target=target {webView.load(URLRequest(url:target))}
+                    }))
+                    presentDialog(alert,on:webView,fallback:{})
+                }else if ["https","mailto","tel","sms"].contains(url.scheme?.lowercased() ?? ""){
                     UIApplication.shared.open(url)
                 }
             }
