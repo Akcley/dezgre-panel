@@ -26,7 +26,7 @@ enum DEZGREEventType: String {
         case .whatsappDisconnected, .whatsappReconnectStarted:
             return .connections
         case .notificationTest, .metaStatusChanged, .productReviewCreated:
-            return .none
+            return .home
         }
     }
 }
@@ -34,7 +34,7 @@ enum DEZGREEventType: String {
 enum DEZGRERouteKind {
     case orders
     case connections
-    case none
+    case home
 }
 
 struct DEZGRENotificationRoute {
@@ -46,7 +46,7 @@ struct DEZGRENotificationRoute {
 
 struct DEZGREPushEvent {
     let eventId: String
-    let eventType: DEZGREEventType
+    let eventType: DEZGREEventType?
     let storeId: String
     let title: String
     let body: String
@@ -57,16 +57,17 @@ struct DEZGREPushEvent {
         guard
             let rawEventId = DEZGREPushEvent.string(userInfo, "eventId", "event_id"),
             let rawType = DEZGREPushEvent.string(userInfo, "eventType", "event_type", "eventKey", "event_key"),
-            let type = DEZGREEventType(rawValue: rawType.uppercased()),
+            rawType.count <= 100,
             let storeId = DEZGREPushEvent.string(userInfo, "storeId", "store_id")
         else {
             return nil
         }
 
         eventId = rawEventId
+        let type = DEZGREEventType(rawValue: rawType.uppercased())
         eventType = type
         self.storeId = storeId
-        title = DEZGREPushEvent.string(userInfo, "title") ?? DEZGREPushEvent.defaultTitle(type)
+        title = DEZGREPushEvent.string(userInfo, "title") ?? (type.map(DEZGREPushEvent.defaultTitle) ?? "DEZGRE")
         body = DEZGREPushEvent.string(userInfo, "body", "message") ?? ""
         resourceId = DEZGREPushEvent.string(
             userInfo,
@@ -79,7 +80,7 @@ struct DEZGREPushEvent {
 
     var route: DEZGRENotificationRoute {
         DEZGRENotificationRoute(
-            kind: eventType.route,
+            kind: eventType?.route ?? .home,
             resourceId: resourceId,
             storeId: storeId,
             eventId: eventId
