@@ -90,6 +90,7 @@ private struct Store: Identifiable {
     @Published var panelColor = Color(uiColor: .systemBackground)
     @Published var panelDark = false
     @Published var pushIssue: String?
+    @Published var pushRoute: DEZGRENotificationRoute?
     private var reportedPushIssue = ""
     private let api = API()
     private let pushStore = DEZGREPushTokenStore()
@@ -102,6 +103,26 @@ private struct Store: Identifiable {
     private let logger = Logger(subsystem: "com.dezgre.mobile", category: "push")
     let webData = WKWebsiteDataStore.nonPersistent()
     var deviceId: String { tokens["deviceId"] ?? pushStore.deviceId() }
+    var activeStoreId: String? {
+        guard let access=tokens["access"] else{return nil}
+        let parts=access.split(separator:".")
+        guard parts.count==3,parts[0]=="v1" else{return nil}
+        let raw=String(parts[1]).replacingOccurrences(of:"-",with:"+").replacingOccurrences(of:"_",with:"/")
+        let padded=raw+String(repeating:"=",count:(4-raw.count%4)%4)
+        guard let data=Data(base64Encoded:padded),
+              let payload=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else{return nil}
+        if let value=payload["storeId"] as? NSNumber{return value.stringValue}
+        if let value=payload["storeId"] as? String{return value}
+        return nil
+    }
+    func accept(_ route:DEZGRENotificationRoute){
+        guard let current=activeStoreId else{return}
+        guard current==route.storeId else{
+            message="Esta notificación pertenece a otra tienda. Abre la tienda correspondiente para verla."
+            return
+        }
+        pushRoute=route
+    }
     private var soundSyncing = false
 
     func start() async {
@@ -196,7 +217,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.37"
+                "deviceId":deviceId, "appVersion":"0.1.40"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -221,7 +242,7 @@ private struct Store: Identifiable {
         }catch{logger.info("Notification sound sync unavailable; will retry")}
     }
     private func clearSession(message:String = "") {
-        Vault.clear(); tokens=[:]; pushRegisteredFor=""; hasSession=false; pushRequested=false
+        Vault.clear(); tokens=[:]; pushRegisteredFor=""; hasSession=false; pushRequested=false;pushRoute=nil
         panelURL=nil;password="";stores=[];ticket="";self.message=message
         webData.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast){}
     }
@@ -241,8 +262,11 @@ private struct Store: Identifiable {
         guard !busy else { return }; busy = true; message = ""
         defer { busy = false }
         do {
-            if let access = tokens["access"], !access.isEmpty {
-                _ = try await api.request("POST", "/auth/logout", bearer:access, body:["deviceId":deviceId])
+            if let access=tokens["access"],!access.isEmpty {
+                // Android parity: scoped device unregister happens BEFORE session revocation.
+                // If server is offline keep the session so the user can retry securely.
+                _ = try await api.request("DELETE","/notifications/devices/"+deviceId,bearer:access)
+                _ = try await api.request("POST","/auth/logout",bearer:access,body:["deviceId":deviceId])
             }
             clearSession()
         } catch { message = error.localizedDescription }
@@ -258,6 +282,7 @@ private struct Panel: UIViewRepresentable {
     let onColor: (UIColor) -> Void
     let topInset: CGFloat
     let bottomInset: CGFloat
+    let pushRoute: DEZGRENotificationRoute?
     func makeCoordinator() -> Coordinator { Coordinator(initialHost:url.host ?? "", onError:onError, onLogin:onLogin,onColor:onColor) }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -338,6 +363,7 @@ private struct Panel: UIViewRepresentable {
     }
     func updateUIView(_ web: WKWebView, context: Context) {
         context.coordinator.updateInsets(web,top:topInset,bottom:bottomInset)
+        if let route=pushRoute {context.coordinator.navigate(web,for:route)}
     }
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         web.configuration.userContentController.removeScriptMessageHandler(forName:"dezgrePanelColor")
@@ -345,7 +371,94 @@ private struct Panel: UIViewRepresentable {
         web.uiDelegate=nil
         web.stopLoading()
     }
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
+        private var downloads:[ObjectIdentifier:URL]=[:]
+        private var loaded=false
+        private var pendingRoute:DEZGRENotificationRoute?
+        private var lastRouteId=""
+        private weak var currentWebView:WKWebView?
+        private func presenter(_ web:WKWebView)->UIViewController? {
+            var controller=web.window?.rootViewController
+            while let next=controller?.presentedViewController {controller=next}
+            return controller
+        }
+        private func presentDialog(_ alert:UIAlertController,on web:WKWebView,fallback:()->Void) {
+            guard let controller=presenter(web) else {fallback();return}
+            controller.present(alert,animated:true)
+        }
+        func webView(_ webView:WKWebView,runJavaScriptAlertPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping()->Void) {
+            let alert=UIAlertController(title:"DEZGRE",message:String(message.prefix(600)),preferredStyle:.alert)
+            alert.addAction(UIAlertAction(title:"Aceptar",style:.default,handler:{_ in completionHandler()}))
+            presentDialog(alert,on:webView,fallback:completionHandler)
+        }
+        func webView(_ webView:WKWebView,runJavaScriptConfirmPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping(Bool)->Void) {
+            let alert=UIAlertController(title:"DEZGRE",message:String(message.prefix(600)),preferredStyle:.alert)
+            alert.addAction(UIAlertAction(title:"Cancelar",style:.cancel,handler:{_ in completionHandler(false)}))
+            alert.addAction(UIAlertAction(title:"Aceptar",style:.default,handler:{_ in completionHandler(true)}))
+            presentDialog(alert,on:webView,fallback:{completionHandler(false)})
+        }
+        func webView(_ webView:WKWebView,runJavaScriptTextInputPanelWithPrompt prompt:String,defaultText:String?,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping(String?)->Void) {
+            let alert=UIAlertController(title:"DEZGRE",message:String(prompt.prefix(600)),preferredStyle:.alert)
+            alert.addTextField {field in field.text=defaultText}
+            alert.addAction(UIAlertAction(title:"Cancelar",style:.cancel,handler:{_ in completionHandler(nil)}))
+            alert.addAction(UIAlertAction(title:"Aceptar",style:.default,handler:{[weak alert] _ in completionHandler(alert?.textFields?.first?.text)}))
+            presentDialog(alert,on:webView,fallback:{completionHandler(nil)})
+        }
+        func webView(_ webView:WKWebView,requestMediaCapturePermissionFor origin:WKSecurityOrigin,initiatedByFrame frame:WKFrameInfo,type:WKMediaCaptureType,decisionHandler:@escaping(WKPermissionDecision)->Void) {
+            // Let iOS show its own camera/microphone approval; never auto-grant.
+            decisionHandler(.prompt)
+        }
+        func webView(_ webView:WKWebView,navigationAction:WKNavigationAction,didBecome download:WKDownload) {
+            currentWebView=webView
+            download.delegate=self
+        }
+        func webView(_ webView:WKWebView,navigationResponse:WKNavigationResponse,didBecome download:WKDownload) {
+            currentWebView=webView
+            download.delegate=self
+        }
+        func download(_ download:WKDownload,decideDestinationUsing response:URLResponse,suggestedFilename:String,completionHandler:@escaping(URL?)->Void) {
+            let original=(suggestedFilename as NSString).lastPathComponent
+            let allowedCharacters=CharacterSet.alphanumerics.union(CharacterSet(charactersIn:"-_. "))
+            let safe=String(String.UnicodeScalarView(original.unicodeScalars.map{allowedCharacters.contains($0) ? $0 : "_"}))
+            let filename=safe.isEmpty ? "DEZGRE-archivo" : String(safe.prefix(120))
+            let directory=FileManager.default.temporaryDirectory.appendingPathComponent("DEZGRE-Downloads",isDirectory:true)
+            do {
+                try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+                let destination=directory.appendingPathComponent(UUID().uuidString+"-"+filename)
+                downloads[ObjectIdentifier(download)]=destination
+                completionHandler(destination)
+            }catch{completionHandler(nil);onError("No se pudo guardar la descarga de DEZGRE.")}
+        }
+        func downloadDidFinish(_ download:WKDownload) {
+            guard let destination=downloads.removeValue(forKey:ObjectIdentifier(download)),
+                  let web=currentWebView,let controller=presenter(web) else{return}
+            let picker=UIDocumentPickerViewController(forExporting:[destination],asCopy:true)
+            controller.present(picker,animated:true)
+        }
+        func download(_ download:WKDownload,didFailWithError error:Error,resumeData:Data?) {
+            if let destination=downloads.removeValue(forKey:ObjectIdentifier(download)){try? FileManager.default.removeItem(at:destination)}
+            onError("No se pudo descargar este archivo.")
+        }
+        func navigate(_ webView:WKWebView,for route:DEZGRENotificationRoute){
+            guard route.eventId != lastRouteId else{return}
+            guard loaded else {pendingRoute=route;return}
+            let suffix:String
+            switch route.kind {
+            case .orders:suffix="/panel/pedidos"
+            case .connections:suffix="/panel/conexiones"
+            case .none:lastRouteId=route.eventId;return
+            }
+            guard let current=webView.url,allowed(current) else {pendingRoute=route;return}
+            let js="""
+            (()=>{const raw=window.__DEZGRE_INSTALLATION_BASE__||'';
+            const prefix=/^\\/(?:[a-zA-Z0-9_-]+(?:\\/[a-zA-Z0-9_-]+)*)$/.test(raw)?raw:'';
+            const path=prefix+'\\(suffix)';
+            if(window.location.pathname!==path)window.location.assign(path);
+            })();
+            """
+            lastRouteId=route.eventId
+            webView.evaluateJavaScript(js,completionHandler:nil)
+        }
         let initialHost: String
         let onError: (String) -> Void
         let onLogin: () -> Void
@@ -374,8 +487,11 @@ private struct Panel: UIViewRepresentable {
             onColor(color)
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard let url = webView.url, allowed(url) else { return }
+            guard let url=webView.url,allowed(url) else{return}
+            loaded=true
+            currentWebView=webView
             injectInsets(webView)
+            if let route=pendingRoute {pendingRoute=nil;navigate(webView,for:route)}
             let path = url.path.lowercased()
             if path == "/panel/login" || path.hasSuffix("/panel/login") || path == "/admin/login" {
                 onLogin()
@@ -387,13 +503,23 @@ private struct Panel: UIViewRepresentable {
         }
         func webView(_ webView:WKWebView, decidePolicyFor action:WKNavigationAction, decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
             guard let url=action.request.url else { decisionHandler(.cancel); return }
-            if action.targetFrame?.isMainFrame == false { decisionHandler(.allow); return }
-            if allowed(url) { decisionHandler(.allow) }
-            else { decisionHandler(.cancel); if ["https","mailto","tel"].contains(url.scheme ?? "") { UIApplication.shared.open(url) } }
+            if action.targetFrame?.isMainFrame == false {decisionHandler(.allow);return}
+            if allowed(url){
+                decisionHandler(action.shouldPerformDownload ? .download : .allow)
+            }else{
+                decisionHandler(.cancel)
+                if ["https","mailto","tel","sms"].contains(url.scheme?.lowercased() ?? ""){
+                    UIApplication.shared.open(url)
+                }
+            }
+        }
+        func webView(_ webView:WKWebView,decidePolicyFor response:WKNavigationResponse,decisionHandler:@escaping(WKNavigationResponsePolicy)->Void) {
+            if let url=response.response.url,allowed(url),!response.canShowMIMEType {decisionHandler(.download)}
+            else {decisionHandler(.allow)}
         }
         func webView(_ webView:WKWebView, createWebViewWith configuration:WKWebViewConfiguration, for navigationAction:WKNavigationAction, windowFeatures:WKWindowFeatures)->WKWebView? {
             if navigationAction.targetFrame == nil, let url=navigationAction.request.url {
-                if allowed(url) { webView.load(navigationAction.request) } else if ["https","mailto","tel"].contains(url.scheme ?? "") { UIApplication.shared.open(url) }
+                if allowed(url) { webView.load(navigationAction.request) } else if ["https","mailto","tel","sms"].contains(url.scheme ?? "") { UIApplication.shared.open(url) }
             }
             return nil
         }
@@ -426,7 +552,7 @@ private struct Root: View {
                                 model.panelDark = (0.299*r+0.587*g+0.114*b) < 0.5
                             }
                             model.panelColor=Color(uiColor:color)
-                        },topInset:0,bottomInset:geometry.safeAreaInsets.bottom)
+                        },topInset:0,bottomInset:geometry.safeAreaInsets.bottom,pushRoute:model.pushRoute)
                         .id(url).ignoresSafeArea(.container,edges:.bottom)
                     }
                     if !model.message.isEmpty {
@@ -459,13 +585,19 @@ private struct Root: View {
                     .padding(.bottom,34).frame(maxWidth:480).frame(maxWidth:.infinity).disabled(model.busy)
                 }.background(bg.ignoresSafeArea()).preferredColorScheme(.light)
             }
-        }.tint(accent).task { await model.start() }
+        }.tint(accent).task {
+            await model.start()
+            if let pending=PushDelegate.pendingRoute {model.accept(pending)}
+        }
         .task(id:scenePhase) {
             guard scenePhase == .active else{return}
             while !Task.isCancelled {
                 await model.syncSounds()
                 try? await Task.sleep(nanoseconds:60_000_000_000)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:PushDelegate.routeReceived)) {notification in
+            if let route=notification.object as? DEZGRENotificationRoute {model.accept(route)}
         }
         .onReceive(NotificationCenter.default.publisher(for:PushDelegate.tokenChanged)) { _ in Task { await model.syncPush() } }
         .onReceive(NotificationCenter.default.publisher(for:PushDelegate.failed)) { _ in
@@ -553,11 +685,19 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
     static let tokenChanged = Notification.Name("DEZGREAPNSTokenChanged")
     static var currentToken: String?
     static let failed = Notification.Name("DEZGREAPNSFailed")
+    static let routeReceived=Notification.Name("DEZGREAPNSRoute")
+    static var pendingRoute:DEZGRENotificationRoute?
     static var currentIssue: String?
     private let coordinator = DEZGRENotificationCoordinator()
     private let logger = Logger(subsystem:"com.dezgre.mobile",category:"apns")
     func application(_ application:UIApplication,didFinishLaunchingWithOptions launchOptions:[UIApplication.LaunchOptionsKey:Any]? = nil)->Bool {
         coordinator.configure()
+        coordinator.onRoute={route in
+            DispatchQueue.main.async {
+                Self.pendingRoute=route
+                NotificationCenter.default.post(name:Self.routeReceived,object:route)
+            }
+        }
         return true
     }
     static func request() {

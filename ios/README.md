@@ -15,3 +15,9 @@ Ports the Android login layout and store selection, removes the native permanent
 
 ## 0.1.37
 Native status-bar safe area, bottom edge remains extended. WebKit playback follows Android gesture setting. Persistent device ID and recovery for stale refresh tokens. Prefetches scoped custom sound files from existing config into Library/Sounds as short PCM CAF; APNs server must reference matching filenames. Real-device media, background notifications, Apple signing and App Store readiness require verification. Android SMS gateway is not available on iOS.
+
+## 0.1.40 iOS parity review
+Based on the distributed Android DEZGRE Mobile 0.1.40 APK and Android 0.1.38 source branch.
+Shared: same multi-store V1 API, login, secure session, the entire web CRM, notifications test, native APNs registration, scoped logout device removal, push deep links, sound cache, camera/mic prompt, file picker, native file export, JavaScript browser dialogs, media playback and status bar safe areas.
+Exceptions: Apple's sandbox does not allow apps to read other apps' bank/Yape notifications or SMS inbox, to intercept incoming SMS/MMS, or send SMS without a user-facing composer. DEZGRE PAY capture remains Android-only. APNs delivery, custom notification sound and iOS TestFlight/App Store distribution require official Apple provisioning and live testing. Do not promise full parity until device certification.
+No Android, SMS gateway, DEZGRE PAY backend, Web PWA or production changes.
