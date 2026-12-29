@@ -646,6 +646,94 @@ for old, new in replacements.items():
     source = source.replace(old, new)
     changed = True
 
+# Ingreso y tiendas en blanco y negro (LoginScreen / StorePicker).
+replace_method(
+    "    private void showLogin(String initialError) {",
+    "    private String humanLoginError(",
+    '''    private void showLogin(String initialError) {
+        bearer = null;
+        currentUserName = "Usuario";
+        currentUserRole = "";
+        currentUserAvatar = "";
+        currentStoreName = "Tienda";
+        storePickerOpen = false;
+        setContentView(LoginScreen.build(this, api, initialError, new LoginScreen.Host() {
+            @Override public void onAuthenticated(JSONObject json) { persistAndEnter(json); }
+            @Override public void onStoreChoice(String ticket, JSONArray stores) { showStoreSelection(ticket, stores); }
+            @Override public String errorText(ApiClient.ApiException error) { return humanLoginError(error); }
+        }));
+    }
+
+''',
+    "native login",
+)
+
+replace_method(
+    "    private void showStoreSelection(final String ticket, JSONArray stores) {",
+    "    private void showMain(",
+    '''    private boolean storePickerOpen = false;
+
+    private void showStoreSelection(final String ticket, JSONArray stores) {
+        storePickerOpen = true;
+        setContentView(StorePicker.build(this, stores, new StorePicker.Listener() {
+            @Override public void onStore(final JSONObject store) {
+                final long storeId = store.optLong("id", -1);
+                if (storeId <= 0) {
+                    showLogin("No se pudo abrir esa tienda.");
+                    return;
+                }
+                JSONObject payload = new JSONObject();
+                try { payload.put("storeId", storeId); } catch (Exception ignored) {}
+                api.post("/auth/select-store", ticket, payload, new ApiClient.Callback() {
+                    @Override public void onSuccess(final JSONObject json) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                storePickerOpen = false;
+                                if (json.optString("access_token", "").trim().isEmpty()) showLogin("No se pudo iniciar la sesión de la tienda.");
+                                else persistAndEnter(json);
+                            }
+                        });
+                    }
+                    @Override public void onError(final ApiClient.ApiException error) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { showLogin(error.getMessage()); }
+                        });
+                    }
+                });
+            }
+            @Override public void onBack() { showLogin(null); }
+        }));
+    }
+
+''',
+    "native store picker",
+)
+
+replace_once(
+    '''        setContentView(new DezgrePreloadView(this));
+        if (!session.hasAccess()) {''',
+    '''        EntryUi.systemBars(this, false);
+        setContentView(new DezgrePreloadView(this));
+        if (!session.hasAccess()) {''',
+    "panel system bars",
+)
+
+replace_once(
+    '''        if (drawerOpen) {
+            closeDrawer();
+            return;
+        }''',
+    '''        if (storePickerOpen) {
+            showLogin(null);
+            return;
+        }
+        if (drawerOpen) {
+            closeDrawer();
+            return;
+        }''',
+    "picker back",
+)
+
 for forbidden in (
     "Sincronizar FCM", "Sincronizando FCM", "FCM registrado correctamente", "FCM no pudo registrarse",
     "Firebase pendiente", "Push: ", "API V1", "Bubble API", "Android Keystore", "La API no devolvió",
@@ -655,9 +743,9 @@ for forbidden in (
         raise SystemExit(f"Technical user-facing text remains in MainActivity: {forbidden}")
 
 for required in (
-    'body.put("deviceId", MobilePushRegistration.deviceId(MainActivity.this));',
+    "LoginScreen.build(", "StorePicker.build(",
     "MobileSessionCoordinator.persistAuthResponse", "MobileSessionCoordinator.refresh", "MobileSessionCoordinator.logout",
-    "new DezgrePreloadView(this)", 'togglePassword.setText(visible ? "Ocultar" : "Mostrar")',
+    "new DezgrePreloadView(this)",
 ):
     if required not in source:
         raise SystemExit(f"Required mobile session/presentation wiring missing: {required}")

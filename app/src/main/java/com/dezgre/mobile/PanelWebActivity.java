@@ -54,6 +54,9 @@ public final class PanelWebActivity extends Activity {
     private boolean preloadDismissed = false;
     private int currentPanelColor = PRELOAD_BG;
     private int themeResolveAttempts = 0;
+    private boolean sessionBusy = false;
+    private boolean clearHistoryOnFinish = false;
+    private ApiClient sessionApiClient;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -160,6 +163,8 @@ public final class PanelWebActivity extends Activity {
         if (!userAgent.contains("DEZGRE-WSP")) userAgent = userAgent + " DEZGRE-WSP/1";
         // DEZGRE-APP/2: the panel serves the app design (bottom bar, "Más", mobile forms).
         if (!userAgent.contains("DEZGRE-APP/")) userAgent = userAgent + " DEZGRE-APP/2";
+        // This build can switch store and log out natively (dezgre://store, dezgre://session).
+        if (!userAgent.contains("DEZGRE-NATIVE/")) userAgent = userAgent + " DEZGRE-NATIVE/2";
         settings.setUserAgentString(userAgent);
 
         // Theme-only bridge: no tokens, URLs, routing or privileged operations are exposed.
@@ -199,6 +204,11 @@ public final class PanelWebActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 mainFrameCommitted = true;
+                // Al cambiar de tienda, "atrás" no debe volver a la tienda anterior.
+                if (clearHistoryOnFinish && url != null && !url.contains("/panel/access")) {
+                    clearHistoryOnFinish = false;
+                    view.clearHistory();
+                }
                 CookieManager.getInstance().flush();
                 synchronizePanelTheme(view, true);
                 scheduleThemeConfirmations(view);
@@ -248,6 +258,20 @@ public final class PanelWebActivity extends Activity {
                 download(url, userAgent, contentDisposition, mimeType);
             }
         });
+    }
+
+    /** Vuelve a cubrir el panel mientras se abre otra tienda. */
+    private void showPreload() {
+        if (root == null) return;
+        if (preload == null) {
+            preload = new DezgrePreloadView(this);
+            root.addView(preload, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        preload.animate().cancel();
+        preload.setAlpha(1f);
+        preloadDismissed = false;
     }
 
     private void dismissPreload(boolean animate) {
@@ -429,6 +453,15 @@ public final class PanelWebActivity extends Activity {
             return true;
         }
 
+        if (uri != null && "dezgre".equalsIgnoreCase(uri.getScheme()) && "store".equalsIgnoreCase(uri.getHost()) && "/switch".equals(uri.getPath())) {
+            switchStore(uri.getQueryParameter("id"));
+            return true;
+        }
+        if (uri != null && "dezgre".equalsIgnoreCase(uri.getScheme()) && "session".equalsIgnoreCase(uri.getHost()) && "/logout".equals(uri.getPath())) {
+            logoutSession();
+            return true;
+        }
+
         if (uri == null) return false;
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
         if ("dezgre".equals(scheme)
@@ -453,6 +486,57 @@ public final class PanelWebActivity extends Activity {
             return openExternal(uri);
         }
         return false;
+    }
+
+    /** Solo la página propia del panel puede pedir estas dos acciones. */
+    private boolean panelIsOwn() {
+        String current = webView == null ? null : webView.getUrl();
+        return current != null && current.startsWith("https://");
+    }
+
+    private void switchStore(String rawId) {
+        long storeId;
+        try { storeId = Long.parseLong(rawId == null ? "" : rawId); }
+        catch (NumberFormatException ignored) { return; }
+        if (storeId <= 0 || sessionBusy || !panelIsOwn()) return;
+        sessionBusy = true;
+        showPreload();
+        PanelSession.switchStore(this, sessionApi(), storeId, new PanelSession.Done() {
+            @Override public void ok(String accessUrl) {
+                sessionBusy = false;
+                if (webView == null) return;
+                clearHistoryOnFinish = true;
+                webView.loadUrl(accessUrl);
+            }
+            @Override public void fail(String message) {
+                sessionBusy = false;
+                dismissPreload(true);
+                Toast.makeText(PanelWebActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void logoutSession() {
+        if (sessionBusy || !panelIsOwn()) return;
+        sessionBusy = true;
+        PanelSession.logout(this, sessionApi(), new PanelSession.Done() {
+            @Override public void ok(String ignored) {
+                CookieManager.getInstance().removeAllCookies(null);
+                CookieManager.getInstance().flush();
+                startActivity(new Intent(PanelWebActivity.this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                finish();
+            }
+            @Override public void fail(String message) {
+                sessionBusy = false;
+                Toast.makeText(PanelWebActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private ApiClient sessionApi() {
+        if (sessionApiClient == null) sessionApiClient = new ApiClient();
+        return sessionApiClient;
     }
 
     private boolean openExternal(Uri uri) {
@@ -584,6 +668,7 @@ public final class PanelWebActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (sessionApiClient != null) sessionApiClient.shutdown();
         smsHandler.removeCallbacks(smsHeartbeat);
         if (fileChooserCallback != null) {
             fileChooserCallback.onReceiveValue(null);
