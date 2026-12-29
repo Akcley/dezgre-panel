@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install build tools
-        run: brew install xcodegen librsvg
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
       - name: Prepare project and original icon
         run: bash ios/prepare.sh
       - name: Compile ARM64 device app without signature
