@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -173,7 +174,7 @@ public final class PanelWebActivity extends Activity {
         // DEZGRE-APP/2: the panel serves the app design (bottom bar, "Más", mobile forms).
         if (!userAgent.contains("DEZGRE-APP/")) userAgent = userAgent + " DEZGRE-APP/2";
         // This build can switch store and log out natively (dezgre://store, dezgre://session).
-        if (!userAgent.contains("DEZGRE-NATIVE/")) userAgent = userAgent + " DEZGRE-NATIVE/3";
+        if (!userAgent.contains("DEZGRE-NATIVE/")) userAgent = userAgent + " DEZGRE-NATIVE/4";
         settings.setUserAgentString(userAgent);
 
         // Theme-only bridge: no tokens, URLs, routing or privileged operations are exposed.
@@ -462,7 +463,33 @@ public final class PanelWebActivity extends Activity {
         });
     }
 
+    /** El celular cambió de tema: la página lo vuelve a preguntar si está en "Sistema". */
+    private void announceSystemTheme() {
+        if (webView != null) webView.evaluateJavascript("window.dispatchEvent(new Event('dezgre:system-theme'));", null);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        announceSystemTheme();
+    }
+
     private final class ThemeBridge {
+        @JavascriptInterface
+        public boolean systemDark() {
+            return DezgrePreloadView.systemDark(PanelWebActivity.this);
+        }
+
+        @JavascriptInterface
+        public String preference() {
+            return DezgrePreloadView.choice(PanelWebActivity.this);
+        }
+
+        @JavascriptInterface
+        public void onPreference(String choice) {
+            DezgrePreloadView.rememberChoice(PanelWebActivity.this, choice);
+        }
+
         @JavascriptInterface
         public void onThemeChanged(String mode) {
             if (!"dark".equalsIgnoreCase(mode) && !"light".equalsIgnoreCase(mode)) return;
@@ -740,6 +767,7 @@ public final class PanelWebActivity extends Activity {
         if (webView != null) {
             webView.resumeTimers();
             webView.onResume();
+            announceSystemTheme();
             synchronizePanelTheme(webView, false);
         }
     }

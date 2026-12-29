@@ -116,6 +116,7 @@
             android:screenOrientation="portrait" />
         <activity
             android:name=".PanelWebActivity"
+            android:configChanges="uiMode"
             android:exported="false"
             android:screenOrientation="portrait" />
         <activity

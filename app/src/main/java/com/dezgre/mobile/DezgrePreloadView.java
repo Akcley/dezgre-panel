@@ -2,6 +2,7 @@ package com.dezgre.mobile;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -22,7 +23,24 @@ final class DezgrePreloadView extends FrameLayout {
 
     /** La pantalla de carga sale con el mismo tema con que se dejó el panel en este celular. */
     static boolean dark(Context context) {
+        if ("system".equals(choice(context))) return systemDark(context);
         return context.getSharedPreferences("dezgre_ui", Context.MODE_PRIVATE).getBoolean("panel_dark", false);
+    }
+
+    /** El tema del celular. */
+    static boolean systemDark(Context context) {
+        int night = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return night == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** "light", "dark" o "system": lo elegido en el panel; vacío si todavía no se eligió. */
+    static String choice(Context context) {
+        return context.getSharedPreferences("dezgre_ui", Context.MODE_PRIVATE).getString("theme_choice", "");
+    }
+
+    static void rememberChoice(Context context, String choice) {
+        if (!"light".equals(choice) && !"dark".equals(choice) && !"system".equals(choice)) return;
+        context.getSharedPreferences("dezgre_ui", Context.MODE_PRIVATE).edit().putString("theme_choice", choice).apply();
     }
 
     static void rememberDark(Context context, boolean dark) {
