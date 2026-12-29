@@ -160,6 +160,8 @@ public final class PanelWebActivity extends Activity {
         }
         // Lets the panel offer the WhatsApp Business helper only where it exists.
         if (!userAgent.contains("DEZGRE-WSP")) userAgent = userAgent + " DEZGRE-WSP/1";
+        // DEZGRE-APP/2: the panel serves the app design (bottom bar, "Más", mobile forms).
+        if (!userAgent.contains("DEZGRE-APP/")) userAgent = userAgent + " DEZGRE-APP/2";
         settings.setUserAgentString(userAgent);
 
         // Theme-only bridge: no tokens, URLs, routing or privileged operations are exposed.
