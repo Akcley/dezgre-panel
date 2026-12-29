@@ -156,7 +156,7 @@ final class DezgreNotificationManager {
         NotificationSoundCache.prepare(context, storeId, config);
         String channelId = configuredChannel(context, manager, storeId, eventKey, category, sound);
 
-        Intent open = new Intent(context, MainActivity.class);
+        Intent open = new Intent(context, AppActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (deepLink != null && !deepLink.isEmpty()) open.putExtra(EXTRA_DEEP_LINK, deepLink);
         if (routeTab != null && !routeTab.isEmpty()) open.putExtra(EXTRA_ROUTE_TAB, routeTab);

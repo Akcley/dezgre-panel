@@ -337,7 +337,7 @@ public final class PanelWebActivity extends Activity {
     private void goToNativeStart() {
         CookieManager.getInstance().removeAllCookies(null);
         CookieManager.getInstance().flush();
-        startActivity(new Intent(this, MainActivity.class)
+        startActivity(new Intent(this, AppActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         finish();
     }
@@ -488,6 +488,21 @@ public final class PanelWebActivity extends Activity {
         @JavascriptInterface
         public void onPreference(String choice) {
             DezgrePreloadView.rememberChoice(PanelWebActivity.this, choice);
+        }
+
+        @JavascriptInterface
+        public String appIcons() {
+            return AppIcons.OPTIONS;
+        }
+
+        @JavascriptInterface
+        public String appIcon() {
+            return AppIcons.chosen(PanelWebActivity.this);
+        }
+
+        @JavascriptInterface
+        public void onAppIcon(String choice) {
+            AppIcons.choose(PanelWebActivity.this, choice);
         }
 
         @JavascriptInterface
@@ -747,6 +762,13 @@ public final class PanelWebActivity extends Activity {
         if(payForeground.get()==this)payForeground.clear();
         payHandler.removeCallbacks(payPoll);
         super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // El ícono se cambia al salir de la app, para no interrumpir lo que se está haciendo.
+        if (!isChangingConfigurations() && fileChooserCallback == null) AppIcons.apply(this);
     }
 
     @Override

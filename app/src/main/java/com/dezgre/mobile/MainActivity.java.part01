@@ -29,7 +29,7 @@ import org.json.JSONObject;
 
 import java.util.Locale;
 
-public final class MainActivity extends Activity {
+public class MainActivity extends Activity {
     // Visual tokens mirrored from the responsive DEZGRE web panel.
     private static final int BG = Color.rgb(247, 247, 247);
     private static final int SURFACE = Color.WHITE;

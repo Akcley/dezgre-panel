@@ -2,4 +2,5 @@
 <resources>
     <color name="dezgre_launcher_background">#FFFFFF</color>
     <color name="dezgre_notification_accent">#7828EE</color>
+    <color name="dezgre_launcher_dark">#0B0B0C</color>
 </resources>
