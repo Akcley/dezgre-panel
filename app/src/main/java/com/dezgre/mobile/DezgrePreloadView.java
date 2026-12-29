@@ -17,11 +17,21 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 final class DezgrePreloadView extends FrameLayout {
-    private static final int BG = Color.rgb(247, 247, 248);
+    static final int LIGHT_BG = Color.rgb(244, 244, 245);
+    static final int DARK_BG = Color.rgb(11, 11, 12);
+
+    /** La pantalla de carga sale con el mismo tema con que se dejó el panel en este celular. */
+    static boolean dark(Context context) {
+        return context.getSharedPreferences("dezgre_ui", Context.MODE_PRIVATE).getBoolean("panel_dark", false);
+    }
+
+    static void rememberDark(Context context, boolean dark) {
+        context.getSharedPreferences("dezgre_ui", Context.MODE_PRIVATE).edit().putBoolean("panel_dark", dark).apply();
+    }
 
     DezgrePreloadView(Context context) {
         super(context);
-        setBackgroundColor(BG);
+        setBackgroundColor(dark(context) ? DARK_BG : LIGHT_BG);
         setClickable(true);
 
         ShimmerSkeleton skeleton = new ShimmerSkeleton(context);
@@ -53,7 +63,7 @@ final class DezgrePreloadView extends FrameLayout {
 
         ShimmerSkeleton(Context context) {
             super(context);
-            basePaint.setColor(Color.rgb(232, 233, 236));
+            basePaint.setColor(dark(context) ? Color.rgb(30, 30, 33) : Color.rgb(232, 233, 236));
             setLayerType(LAYER_TYPE_HARDWARE, null);
             startAnimation();
         }
@@ -77,7 +87,7 @@ final class DezgrePreloadView extends FrameLayout {
                     0, 0, Math.max(1, w / 2f), 0,
                     new int[]{
                             Color.argb(0, 255, 255, 255),
-                            Color.argb(120, 255, 255, 255),
+                            Color.argb(dark(getContext()) ? 22 : 120, 255, 255, 255),
                             Color.argb(0, 255, 255, 255)
                     },
                     new float[]{0f, 0.5f, 1f},

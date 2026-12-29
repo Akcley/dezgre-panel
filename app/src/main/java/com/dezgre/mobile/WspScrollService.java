@@ -23,14 +23,14 @@ import java.util.ArrayDeque;
  * Nothing on screen is stored or sent; texts are compared in memory to detect the end. */
 public final class WspScrollService extends AccessibilityService {
     static final String TARGET="com.whatsapp.w4b";
-    private static final long STEP_MS=350,OPEN_MS=8000,MAX_MS=300000;
+    private static final long STEP_MS=350,WAIT_STEP_MS=900,OPEN_MS=8000,MAX_MS=600000,AWAY_MS=6000;
     private static volatile WspScrollService active;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private LinearLayout pill;
     private TextView label,button;
-    private long startedAt;
+    private long startedAt,awaySince;
     private boolean running,seen;
-    private int still,last;
+    private ScrollEnd end;
 
     static boolean ready(){return active!=null;}
     static boolean enabled(Context context){
@@ -54,29 +54,35 @@ public final class WspScrollService extends AccessibilityService {
 
     private void begin(){
         stop();
-        running=true;seen=false;still=0;last=0;startedAt=SystemClock.elapsedRealtime();
+        running=true;seen=false;end=null;awaySince=0;startedAt=SystemClock.elapsedRealtime();
         show("Abriendo WhatsApp Business…","Detener");
         handler.postDelayed(step,1200);
     }
     private final Runnable step=new Runnable(){public void run(){
         if(!running)return;
-        long elapsed=SystemClock.elapsedRealtime()-startedAt;
-        if(elapsed>MAX_MS){finish("Se detuvo a los 5 minutos.");return;}
+        long now=SystemClock.elapsedRealtime(),elapsed=now-startedAt;
+        if(elapsed>MAX_MS){finish("Se detuvo a los 10 minutos. Vuelve a tocar para seguir.");return;}
         AccessibilityNodeInfo root=getRootInActiveWindow();
         AccessibilityNodeInfo list=null;
         if(root!=null&&root.getPackageName()!=null&&TARGET.contentEquals(root.getPackageName()))list=findList(root);
-        else if(seen){stop();return;} // The user left WhatsApp: never act on another app.
         if(list==null){
-            if(elapsed>OPEN_MS){finish("No se encontró la lista de chats.");return;}
+            if(!seen){
+                if(elapsed>OPEN_MS){finish("No se encontró la lista de chats.");return;}
+            }else{
+                // Never act on another app: wait a moment for WhatsApp to come back, then give up.
+                if(awaySince==0)awaySince=now;
+                else if(now-awaySince>AWAY_MS){stop();return;}
+            }
             handler.postDelayed(this,STEP_MS);return;
         }
-        if(!seen){seen=true;label.setText("Bajando hasta el final…");}
-        int now=signature(list);
-        boolean moved=list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
-        still=(!moved||now==last)?still+1:0;
-        last=now;
-        if(still>=4){finish("Llegaste al final");return;}
-        handler.postDelayed(this,STEP_MS);
+        awaySince=0;
+        if(!seen){seen=true;end=new ScrollEnd(now);}
+        ScrollEnd.Move move=end.next(rows(list),now);
+        if(move==ScrollEnd.Move.DONE){finish("Llegaste al final");return;}
+        boolean waiting=end.waiting(now);
+        label.setText(waiting?"Esperando más chats…":"Bajando hasta el final…");
+        list.performAction(move==ScrollEnd.Move.NUDGE?AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD:AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+        handler.postDelayed(this,move==ScrollEnd.Move.NUDGE?STEP_MS+150:waiting?WAIT_STEP_MS:STEP_MS);
     }};
 
     /** The tallest vertical list on screen is the chat list; pagers and chip rows are ignored. */
@@ -97,18 +103,19 @@ public final class WspScrollService extends AccessibilityService {
         }
         return best;
     }
-    private static int signature(AccessibilityNodeInfo list){
+    /** One code per visible text, enough to tell whether something new showed up. */
+    private static java.util.List<Integer> rows(AccessibilityNodeInfo list){
         ArrayDeque<AccessibilityNodeInfo> queue=new ArrayDeque<>();
         queue.add(list);
-        int hash=1,visited=0;
-        Rect bounds=new Rect();
+        java.util.List<Integer> codes=new java.util.ArrayList<>();
+        int visited=0;
         while(!queue.isEmpty()&&visited++<250){
             AccessibilityNodeInfo node=queue.poll();
             CharSequence text=node.getText();
-            if(text!=null){node.getBoundsInScreen(bounds);hash=31*hash+text.toString().hashCode();hash=31*hash+bounds.top;}
+            if(text!=null)codes.add(text.toString().hashCode());
             for(int i=0;i<node.getChildCount();i++){AccessibilityNodeInfo child=node.getChild(i);if(child!=null)queue.add(child);}
         }
-        return hash;
+        return codes;
     }
 
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
@@ -124,7 +131,7 @@ public final class WspScrollService extends AccessibilityService {
         button.setOnClickListener(v->stop());
         pill.addView(button);
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(getResources().getDisplayMetrics().widthPixels-dp(32),-2,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;p.y=dp(90);
         try{((WindowManager)getSystemService(WINDOW_SERVICE)).addView(pill,p);}catch(Exception ignored){pill=null;}
     }

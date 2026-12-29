@@ -78,6 +78,32 @@ final class PanelSession {
         }, done);
     }
 
+    /** Pide un acceso nuevo al panel cuando la web lo perdió; si ya no hay sesión, avisa. */
+    static void reopen(final Activity a, final ApiClient api, final Done done, final Runnable signedOut) {
+        final SecureTokenStore store = new SecureTokenStore(a);
+        access(a, api, store, token -> {
+            if (token.isEmpty()) {
+                signedOut.run();
+                return;
+            }
+            api.get("/mobile/panel-access", token, new ApiClient.Callback() {
+                @Override public void onSuccess(final JSONObject json) {
+                    a.runOnUiThread(() -> {
+                        String url = json.optString("url", "").trim();
+                        if (url.startsWith("https://")) done.ok(url);
+                        else done.fail("Cierra y vuelve a abrir la app.");
+                    });
+                }
+                @Override public void onError(final ApiClient.ApiException error) {
+                    a.runOnUiThread(() -> {
+                        if (error.status == 401 || error.status == 403) signedOut.run();
+                        else done.fail("No pudimos conectar. Revisa tu conexión.");
+                    });
+                }
+            });
+        }, done);
+    }
+
     static void logout(final Activity a, final ApiClient api, final Done done) {
         final SecureTokenStore store = new SecureTokenStore(a);
         access(a, api, store, token -> MobileSessionCoordinator.logout(a, api, store, token, success -> a.runOnUiThread(() -> {

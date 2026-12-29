@@ -28,9 +28,10 @@ import android.widget.Toast;
 public final class PanelWebActivity extends Activity {
     public static final String EXTRA_ACCESS_URL = "dezgre_panel_access_url";
     private static final int FILE_CHOOSER_REQUEST = 6201;
-    private static final int PRELOAD_BG = Color.rgb(247, 247, 248);
-    private static final int PANEL_LIGHT_BG = Color.rgb(245, 245, 246);
-    private static final int PANEL_DARK_BG = Color.rgb(21, 21, 22);
+    private static final int PANEL_LIGHT_BG = DezgrePreloadView.LIGHT_BG;
+    private static final int PANEL_DARK_BG = DezgrePreloadView.DARK_BG;
+    /** Lo máximo que la pantalla de carga espera a que /panel/access abra el panel. */
+    private static final long ACCESS_HOLD_MS = 12000L;
 
     private static volatile java.lang.ref.WeakReference<PanelWebActivity> payForeground=new java.lang.ref.WeakReference<>(null);
     static void refreshPaymentRequests(){
@@ -52,7 +53,11 @@ public final class PanelWebActivity extends Activity {
     private ValueCallback<Uri[]> fileChooserCallback;
     private boolean mainFrameCommitted = false;
     private boolean preloadDismissed = false;
-    private int currentPanelColor = PRELOAD_BG;
+    private int currentPanelColor = PANEL_LIGHT_BG;
+    /** Fondo que la propia web dice que está pintando en cada tema (0 = todavía no lo dijo). */
+    private int webLightColor, webDarkColor;
+    private long accessHoldStarted;
+    private long lastReopenAt;
     private int themeResolveAttempts = 0;
     private boolean sessionBusy = false;
     private boolean clearHistoryOnFinish = false;
@@ -62,10 +67,13 @@ public final class PanelWebActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        boolean startDark = DezgrePreloadView.dark(this);
+        int startColor = startDark ? PANEL_DARK_BG : PANEL_LIGHT_BG;
+        currentPanelColor = startColor;
         Window window = getWindow();
-        window.setStatusBarColor(PRELOAD_BG);
-        window.setNavigationBarColor(PRELOAD_BG);
-        setLightSystemBars(true);
+        window.setStatusBarColor(startColor);
+        window.setNavigationBarColor(startColor);
+        setLightSystemBars(!startDark);
 
         String accessUrl = getIntent().getStringExtra(EXTRA_ACCESS_URL);
         if (accessUrl == null || !isHttpsUrl(accessUrl)) {
@@ -75,10 +83,10 @@ public final class PanelWebActivity extends Activity {
         }
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(PRELOAD_BG);
+        root.setBackgroundColor(startColor);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(PRELOAD_BG);
+        webView.setBackgroundColor(startColor);
         webView.setAlpha(0f);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setVerticalScrollBarEnabled(false);
@@ -103,6 +111,7 @@ public final class PanelWebActivity extends Activity {
 
         setContentView(root);
         configureWebView();
+        startAccessHold();
 
         if (savedInstanceState != null && webView.restoreState(savedInstanceState) != null) {
             mainFrameCommitted = true;
@@ -164,7 +173,7 @@ public final class PanelWebActivity extends Activity {
         // DEZGRE-APP/2: the panel serves the app design (bottom bar, "Más", mobile forms).
         if (!userAgent.contains("DEZGRE-APP/")) userAgent = userAgent + " DEZGRE-APP/2";
         // This build can switch store and log out natively (dezgre://store, dezgre://session).
-        if (!userAgent.contains("DEZGRE-NATIVE/")) userAgent = userAgent + " DEZGRE-NATIVE/2";
+        if (!userAgent.contains("DEZGRE-NATIVE/")) userAgent = userAgent + " DEZGRE-NATIVE/3";
         settings.setUserAgentString(userAgent);
 
         // Theme-only bridge: no tokens, URLs, routing or privileged operations are exposed.
@@ -190,6 +199,17 @@ public final class PanelWebActivity extends Activity {
                 // seed the document as soon as JavaScript becomes available.
                 applyNativeThemeColor(currentPanelColor);
                 view.postDelayed(() -> synchronizePanelTheme(view, false), 40L);
+                if (isPanelLogin(url)) sessionExpired();
+            }
+
+            /** Los cambios de página dentro de la web no recargan: llegan solo por aquí. */
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                if (isPanelLogin(url)) sessionExpired();
+                else if (!preloadDismissed && !isPanelAccess(url)) {
+                    themeResolveAttempts = 0;
+                    view.postDelayed(() -> synchronizePanelTheme(view, true), 60L);
+                }
             }
 
             @Override
@@ -260,6 +280,67 @@ public final class PanelWebActivity extends Activity {
         });
     }
 
+    private static boolean isPanelPage(String url, String page) {
+        if (url == null) return false;
+        String path = Uri.parse(url).getPath();
+        return path != null && (path.equals(page) || path.startsWith(page + "/"));
+    }
+
+    static boolean isPanelLogin(String url) { return isPanelPage(url, "/panel/login"); }
+
+    static boolean isPanelAccess(String url) { return isPanelPage(url, "/panel/access"); }
+
+    /** "Abriendo tu tienda…" se queda detrás de la pantalla de carga hasta que abre el panel. */
+    private boolean holdingForAccess() {
+        return webView != null && isPanelAccess(webView.getUrl())
+                && android.os.SystemClock.elapsedRealtime() - accessHoldStarted < ACCESS_HOLD_MS;
+    }
+
+    private void startAccessHold() {
+        accessHoldStarted = android.os.SystemClock.elapsedRealtime();
+        final long started = accessHoldStarted;
+        // Si la web se queda pegada, se muestra igual lo que haya en vez de cargar para siempre.
+        if (root != null) root.postDelayed(() -> {
+            if (started == accessHoldStarted) dismissPreload(true);
+        }, ACCESS_HOLD_MS + 200L);
+    }
+
+    /** La web pidió iniciar sesión: la app no muestra esa página, renueva el acceso o abre su inicio. */
+    private void sessionExpired() {
+        if (sessionBusy || !panelIsOwn()) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        showPreload();
+        if (lastReopenAt > 0 && now - lastReopenAt < 60000L) {
+            logoutSession();
+            return;
+        }
+        lastReopenAt = now;
+        sessionBusy = true;
+        PanelSession.reopen(this, sessionApi(), new PanelSession.Done() {
+            @Override public void ok(String accessUrl) {
+                sessionBusy = false;
+                if (webView == null) return;
+                clearHistoryOnFinish = true;
+                startAccessHold();
+                webView.loadUrl(accessUrl);
+            }
+            @Override public void fail(String message) {
+                sessionBusy = false;
+                dismissPreload(true);
+                Toast.makeText(PanelWebActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        }, this::goToNativeStart);
+    }
+
+    /** Pantalla de inicio de la app, sin restos de la sesión web. */
+    private void goToNativeStart() {
+        CookieManager.getInstance().removeAllCookies(null);
+        CookieManager.getInstance().flush();
+        startActivity(new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        finish();
+    }
+
     /** Vuelve a cubrir el panel mientras se abre otra tienda. */
     private void showPreload() {
         if (root == null) return;
@@ -275,7 +356,7 @@ public final class PanelWebActivity extends Activity {
     }
 
     private void dismissPreload(boolean animate) {
-        if (preloadDismissed) return;
+        if (preloadDismissed || holdingForAccess() || (webView != null && isPanelLogin(webView.getUrl()) && sessionBusy)) return;
         preloadDismissed = true;
         if (webView != null) {
             if (animate) {
@@ -315,7 +396,7 @@ public final class PanelWebActivity extends Activity {
                 + "if(!root)return 'pending';"
                 + "if(!document.getElementById(id)){"
                 + "var s=document.createElement('style');s.id=id;"
-                + "s.textContent='html{scroll-behavior:auto!important}html,body,body>div:first-child,#__next,.panelShell,.panelContent,.panelRouteTransition{background-color:var(--dezgre-app-bg,#f5f5f6)!important}.panelMobileTopbar{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.panelRouteTransition{animation:none!important}.panelSidebar{will-change:transform}.panelDrawerBackdrop{will-change:opacity}.panelDashboard .internalToolsGrid>a::before{display:none!important}@media(max-width:1023px){html,body{margin:0!important;width:100%!important;height:100%!important;min-height:0!important;overflow:hidden!important;overscroll-behavior:none!important;touch-action:auto!important}body>div:first-child,#__next{height:100%!important;min-height:0!important;overflow:hidden!important}.panelShell{display:flex!important;flex-direction:column!important;width:100%!important;height:100dvh!important;min-height:0!important;overflow:hidden!important;touch-action:auto!important}.panelMobileTopbar{position:relative!important;top:auto!important;flex:0 0 auto!important}.panelContent{position:relative!important;flex:1 1 auto!important;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:none!important;scroll-behavior:auto!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch!important;will-change:scroll-position!important;scrollbar-width:none!important}.panelContent::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}.panelContent>*{touch-action:auto}.panelDrawerBackdrop{touch-action:none}.panelSidebar{touch-action:pan-y!important}}';"
+                + "s.textContent='html{scroll-behavior:auto!important}html,body,body>div:first-child,#__next,.panelShell,.panelContent,.panelRouteTransition{background-color:var(--dezgre-app-bg,#f4f4f5)!important}.panelMobileTopbar{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.panelRouteTransition{animation:none!important}.panelSidebar{will-change:transform}.panelDrawerBackdrop{will-change:opacity}.panelDashboard .internalToolsGrid>a::before{display:none!important}@media(max-width:1023px){html,body{margin:0!important;width:100%!important;height:100%!important;min-height:0!important;overflow:hidden!important;overscroll-behavior:none!important;touch-action:auto!important}body>div:first-child,#__next{height:100%!important;min-height:0!important;overflow:hidden!important}.panelShell{display:flex!important;flex-direction:column!important;width:100%!important;height:100dvh!important;min-height:0!important;overflow:hidden!important;touch-action:auto!important}.panelMobileTopbar{position:relative!important;top:auto!important;flex:0 0 auto!important}.panelContent{position:relative!important;flex:1 1 auto!important;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:none!important;scroll-behavior:auto!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch!important;will-change:scroll-position!important;scrollbar-width:none!important}.panelContent::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}.panelContent>*{touch-action:auto}.panelDrawerBackdrop{touch-action:none}.panelSidebar{touch-action:pan-y!important}}';"
                 + "(document.head||root).appendChild(s);"
                 + "}"
                 + "function bg(el,c){if(el&&el.style)el.style.setProperty('background-color',c,'important');}"
@@ -325,13 +406,15 @@ public final class PanelWebActivity extends Activity {
                 + "if(!shell)return 'pending';"
                 + "var mode=shell.getAttribute('data-panel-theme');"
                 + "if(mode!=='dark'&&mode!=='light')return 'pending';"
-                + "var c=mode==='dark'?'#151516':'#f5f5f6';"
+                + "var ax=document.querySelector('.ax');"
+                + "var c=(ax&&getComputedStyle(ax).getPropertyValue('--bg').trim())||(mode==='dark'?'#0b0b0c':'#f4f4f5');"
                 + "root.style.setProperty('--dezgre-app-bg',c);"
                 + "bg(root,c);bg(body,c);"
                 + "if(body)bg(body.firstElementChild,c);"
                 + "bg(document.getElementById('__next'),c);"
                 + "var nodes=document.querySelectorAll('.panelShell,.panelContent,.panelRouteTransition');"
                 + "for(var i=0;i<nodes.length;i++)bg(nodes[i],c);"
+                + "try{if(ax&&window.DEZGRENativeTheme&&window.DEZGRENativeTheme.onColor)window.DEZGRENativeTheme.onColor(mode,c);}catch(e){}"
                 + "notify(mode);"
                 + "return mode;"
                 + "}"
@@ -363,11 +446,8 @@ public final class PanelWebActivity extends Activity {
 
         view.evaluateJavascript(javascript, value -> {
             String mode = value == null ? "" : value.replace("\"", "").trim();
-            if ("dark".equals(mode)) {
-                applyNativeThemeColor(PANEL_DARK_BG);
-                if (dismissWhenResolved) dismissPreload(true);
-            } else if ("light".equals(mode)) {
-                applyNativeThemeColor(PANEL_LIGHT_BG);
+            if ("dark".equals(mode) || "light".equals(mode)) {
+                applyPanelMode(mode);
                 if (dismissWhenResolved) dismissPreload(true);
             } else if (dismissWhenResolved) {
                 // The boot observer resolves slower WebViews. A bounded probe is only a
@@ -385,16 +465,34 @@ public final class PanelWebActivity extends Activity {
     private final class ThemeBridge {
         @JavascriptInterface
         public void onThemeChanged(String mode) {
-            final int color;
-            if ("dark".equalsIgnoreCase(mode)) color = PANEL_DARK_BG;
-            else if ("light".equalsIgnoreCase(mode)) color = PANEL_LIGHT_BG;
-            else return;
-
+            if (!"dark".equalsIgnoreCase(mode) && !"light".equalsIgnoreCase(mode)) return;
             runOnUiThread(() -> {
-                applyNativeThemeColor(color);
+                applyPanelMode(mode);
                 if (mainFrameCommitted) dismissPreload(true);
             });
         }
+
+        /** El fondo exacto de la pantalla abierta, para que las barras del celular no hagan corte. */
+        @JavascriptInterface
+        public void onColor(String mode, String hex) {
+            if (hex == null || !hex.trim().matches("#[0-9a-fA-F]{6}")) return;
+            final int color = Color.parseColor(hex.trim());
+            final boolean dark = "dark".equalsIgnoreCase(mode);
+            // Un fondo claro en tema oscuro (o al revés) es una lectura a medio pintar: se ignora.
+            if (isLightColor(color) == dark) return;
+            runOnUiThread(() -> {
+                if (dark) webDarkColor = color;
+                else webLightColor = color;
+                applyPanelMode(mode);
+            });
+        }
+    }
+
+    private void applyPanelMode(String mode) {
+        boolean dark = "dark".equalsIgnoreCase(mode);
+        DezgrePreloadView.rememberDark(this, dark);
+        int fromWeb = dark ? webDarkColor : webLightColor;
+        applyNativeThemeColor(fromWeb != 0 ? fromWeb : dark ? PANEL_DARK_BG : PANEL_LIGHT_BG);
     }
 
     private void applyNativeThemeColor(int color) {
@@ -501,6 +599,7 @@ public final class PanelWebActivity extends Activity {
         if (storeId <= 0 || sessionBusy || !panelIsOwn()) return;
         sessionBusy = true;
         showPreload();
+        startAccessHold();
         PanelSession.switchStore(this, sessionApi(), storeId, new PanelSession.Done() {
             @Override public void ok(String accessUrl) {
                 sessionBusy = false;
@@ -519,16 +618,14 @@ public final class PanelWebActivity extends Activity {
     private void logoutSession() {
         if (sessionBusy || !panelIsOwn()) return;
         sessionBusy = true;
+        showPreload();
         PanelSession.logout(this, sessionApi(), new PanelSession.Done() {
             @Override public void ok(String ignored) {
-                CookieManager.getInstance().removeAllCookies(null);
-                CookieManager.getInstance().flush();
-                startActivity(new Intent(PanelWebActivity.this, MainActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-                finish();
+                goToNativeStart();
             }
             @Override public void fail(String message) {
                 sessionBusy = false;
+                dismissPreload(true);
                 Toast.makeText(PanelWebActivity.this, message, Toast.LENGTH_LONG).show();
             }
         });
