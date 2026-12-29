@@ -526,12 +526,13 @@ private struct Panel: UIViewRepresentable {
         let onSwitch: (Int64) -> Void
         let onReady: () -> Void
         let onTheme: (String, String?) -> Void
+        let onChoice: (String) -> Void
         private var urlWatch: NSKeyValueObservation?
         private var askedLogin = false
         init(initialHost:String, onError:@escaping (String)->Void, onLogin:@escaping ()->Void, onLogout:@escaping ()->Void,
-             onSwitch:@escaping (Int64)->Void, onReady:@escaping ()->Void, onTheme:@escaping (String,String?)->Void) {
+             onSwitch:@escaping (Int64)->Void, onReady:@escaping ()->Void, onTheme:@escaping (String,String?)->Void, onChoice:@escaping (String)->Void) {
             self.initialHost=initialHost; self.onError=onError; self.onLogin=onLogin; self.onLogout=onLogout
-            self.onSwitch=onSwitch; self.onReady=onReady; self.onTheme=onTheme
+            self.onSwitch=onSwitch; self.onReady=onReady; self.onTheme=onTheme; self.onChoice=onChoice
         }
         /// Los cambios de página dentro de la web no recargan: se siguen por la dirección.
         func watch(_ web: WKWebView) {
