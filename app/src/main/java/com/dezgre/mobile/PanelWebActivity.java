@@ -77,7 +77,6 @@ public final class PanelWebActivity extends Activity {
         webView = new WebView(this);
         webView.setBackgroundColor(PRELOAD_BG);
         webView.setAlpha(0f);
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
@@ -141,7 +140,6 @@ public final class PanelWebActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setTextZoom(100);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        if (Build.VERSION.SDK_INT >= 23) settings.setOffscreenPreRaster(true);
         if (Build.VERSION.SDK_INT >= 21) settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
         // DEZGRE's own data-panel-theme is authoritative. Disable manufacturer/WebView
