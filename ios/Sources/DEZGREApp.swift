@@ -289,7 +289,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.46"
+                "deviceId":deviceId, "appVersion":"0.1.47"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -345,6 +345,25 @@ private struct Store: Identifiable {
     func backToLogin() { stores = []; ticket = ""; password = ""; message = "" }
 }
 
+/// Ícono de la pantalla de inicio. «auto» tiene versión clara y oscura y sigue los íconos del iPhone (iOS 18).
+@MainActor private enum AppIcon {
+    private static let assets = ["claro":"AppIconClaro", "oscuro":"AppIconOscuro", "auto":"AppIconAuto"]
+    static var options: String {
+        guard UIApplication.shared.supportsAlternateIcons else { return "" }
+        if #available(iOS 18.0, *) { return "auto,original,claro,oscuro" }
+        return "original,claro,oscuro"
+    }
+    static var current: String { assets.first { $0.value == UIApplication.shared.alternateIconName }?.key ?? "original" }
+    /// Lo que la página lee para marcar el ícono puesto.
+    static var script: String { "window.__dezgreAppIcons='\(options)';window.__dezgreAppIcon='\(current)';" }
+    static func choose(_ choice: String, done: @escaping @MainActor () -> Void) {
+        guard choice == "original" || assets[choice] != nil, choice != current else { return }
+        UIApplication.shared.setAlternateIconName(assets[choice]) { _ in
+            Task { @MainActor in done() }
+        }
+    }
+}
+
 private struct Panel: UIViewRepresentable {
     let url: URL
     let dataStore: WKWebsiteDataStore
@@ -382,7 +401,10 @@ private struct Panel: UIViewRepresentable {
           onColor: function (mode, color) { window.webkit.messageHandlers.dezgrePanelColor.postMessage({ mode: String(mode), color: String(color) }); },
           systemDark: function () { return window.__dezgreSystemDark === true; },
           preference: function () { return window.__dezgreThemeChoice || ''; },
-          onPreference: function (choice) { window.__dezgreThemeChoice = String(choice); window.webkit.messageHandlers.dezgrePanelColor.postMessage({ choice: String(choice) }); }
+          onPreference: function (choice) { window.__dezgreThemeChoice = String(choice); window.webkit.messageHandlers.dezgrePanelColor.postMessage({ choice: String(choice) }); },
+          appIcons: function () { return window.__dezgreAppIcons || ''; },
+          appIcon: function () { return window.__dezgreAppIcon || 'original'; },
+          onAppIcon: function (choice) { window.__dezgreAppIcon = String(choice); window.webkit.messageHandlers.dezgrePanelColor.postMessage({ icon: String(choice) }); }
         };
         """
         // Con la escala fija, el iPhone no hace zoom al abrir el teclado en un campo de texto.
@@ -394,7 +416,7 @@ private struct Panel: UIViewRepresentable {
           new MutationObserver(fix).observe(document.documentElement, { childList: true, subtree: true });
         })();
         """
-        config.userContentController.addUserScript(WKUserScript(source:themeState,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        config.userContentController.addUserScript(WKUserScript(source:themeState + AppIcon.script,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.addUserScript(WKUserScript(source:themeBridge,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.addUserScript(WKUserScript(source:fixedScale,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         let web = WKWebView(frame:.zero, configuration:config)
@@ -556,6 +578,12 @@ private struct Panel: UIViewRepresentable {
                 let url=message.frameInfo.request.url, allowed(url),
                 let body=message.body as? [String:Any] else { return }
             if let choice=body["choice"] as? String { onChoice(choice); return }
+            if let icon=body["icon"] as? String {
+                let web=message.webView
+                // Si el iPhone no acepta el cambio, la página vuelve a marcar el que sigue puesto.
+                AppIcon.choose(icon) { web?.evaluateJavaScript(AppIcon.script + "window.dispatchEvent(new Event('dezgre:app-icon'));") }
+                return
+            }
             guard let mode=body["mode"] as? String else { return }
             onTheme(mode, body["color"] as? String)
         }
@@ -564,7 +592,7 @@ private struct Panel: UIViewRepresentable {
             loaded=true
             currentWebView=webView
             // El guion inicial guarda el valor de cuando se creó la vista: se refresca en cada carga.
-            webView.evaluateJavaScript(themeState + "window.dispatchEvent(new Event('dezgre:system-theme'));")
+            webView.evaluateJavaScript(themeState + AppIcon.script + "window.dispatchEvent(new Event('dezgre:system-theme'));")
             if let route=pendingRoute {pendingRoute=nil;navigate(webView,for:route)}
             moved(webView)
         }

@@ -1,8 +1,8 @@
-name: Build DEZGRE iOS IPA 0.1.46
+name: Build DEZGRE iOS IPA 0.1.47
 on:
   workflow_dispatch:
   push:
-    branches: [mobile-ios-v0.1.46]
+    branches: [mobile-ios-v0.1.47]
     paths:
       - 'ios/**'
       - 'ios-scaffold/**'
@@ -23,14 +23,18 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -project ios/DEZGRE.xcodeproj -scheme DEZGRE -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ios-unsigned" CODE_SIGNING_ALLOWED=NO build
+          PLIST="$RUNNER_TEMP/ios-unsigned/Build/Products/Release-iphoneos/DEZGRE.app/Info.plist"
+          for ICON in AppIconClaro AppIconOscuro AppIconAuto; do
+            /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundleAlternateIcons:$ICON" "$PLIST" >/dev/null || { echo "::error::Falta el ícono $ICON"; exit 1; }
+          done
           mkdir -p "$RUNNER_TEMP/unsigned/Payload" ios-dist
           cp -R "$RUNNER_TEMP/ios-unsigned/Build/Products/Release-iphoneos/DEZGRE.app" "$RUNNER_TEMP/unsigned/Payload/"
-          (cd "$RUNNER_TEMP/unsigned" && zip -qry "$GITHUB_WORKSPACE/ios-dist/DEZGRE-Mobile-v0.1.46-UNSIGNED.ipa" Payload)
-          unzip -t ios-dist/DEZGRE-Mobile-v0.1.46-UNSIGNED.ipa >/dev/null
-          shasum -a 256 ios-dist/DEZGRE-Mobile-v0.1.46-UNSIGNED.ipa > ios-dist/DEZGRE-Mobile-v0.1.46-UNSIGNED.ipa.sha256
+          (cd "$RUNNER_TEMP/unsigned" && zip -qry "$GITHUB_WORKSPACE/ios-dist/DEZGRE-Mobile-v0.1.47-UNSIGNED.ipa" Payload)
+          unzip -t ios-dist/DEZGRE-Mobile-v0.1.47-UNSIGNED.ipa >/dev/null
+          shasum -a 256 ios-dist/DEZGRE-Mobile-v0.1.47-UNSIGNED.ipa > ios-dist/DEZGRE-Mobile-v0.1.47-UNSIGNED.ipa.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: DEZGRE-Mobile-v0.1.46-iOS-UNSIGNED
+          name: DEZGRE-Mobile-v0.1.47-iOS-UNSIGNED
           path: ios-dist/*UNSIGNED*
           if-no-files-found: error
       - name: Optional Apple signing
@@ -76,13 +80,13 @@ jobs:
           test -s "$APP/embedded.mobileprovision"
           mkdir -p "$RUNNER_TEMP/signed/Payload"
           cp -R "$APP" "$RUNNER_TEMP/signed/Payload/"
-          (cd "$RUNNER_TEMP/signed" && zip -qry "$GITHUB_WORKSPACE/ios-dist/DEZGRE-Mobile-v0.1.46-SIGNED.ipa" Payload)
-          unzip -t ios-dist/DEZGRE-Mobile-v0.1.46-SIGNED.ipa >/dev/null
-          shasum -a 256 ios-dist/DEZGRE-Mobile-v0.1.46-SIGNED.ipa > ios-dist/DEZGRE-Mobile-v0.1.46-SIGNED.ipa.sha256
+          (cd "$RUNNER_TEMP/signed" && zip -qry "$GITHUB_WORKSPACE/ios-dist/DEZGRE-Mobile-v0.1.47-SIGNED.ipa" Payload)
+          unzip -t ios-dist/DEZGRE-Mobile-v0.1.47-SIGNED.ipa >/dev/null
+          shasum -a 256 ios-dist/DEZGRE-Mobile-v0.1.47-SIGNED.ipa > ios-dist/DEZGRE-Mobile-v0.1.47-SIGNED.ipa.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: DEZGRE-Mobile-v0.1.46-iOS-SIGNED
+          name: DEZGRE-Mobile-v0.1.47-iOS-SIGNED
           path: |
-            ios-dist/DEZGRE-Mobile-v0.1.46-SIGNED.ipa
-            ios-dist/DEZGRE-Mobile-v0.1.46-SIGNED.ipa.sha256
+            ios-dist/DEZGRE-Mobile-v0.1.47-SIGNED.ipa
+            ios-dist/DEZGRE-Mobile-v0.1.47-SIGNED.ipa.sha256
           if-no-files-found: ignore

@@ -13,6 +13,15 @@ for folder,images in [
     d=root/folder
     d.mkdir(exist_ok=True)
     (d/"Contents.json").write_text(json.dumps({"images":images,"info":{"author":"xcode","version":1}}))
+# Íconos que se pueden elegir desde la app, cada uno con su versión para íconos oscuros del iPhone.
+base={"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}
+night=dict(base,filename="dark.png",appearances=[{"appearance":"luminosity","value":"dark"}])
+for name,light,dark in [("AppIconClaro","claro","claro"),("AppIconOscuro","oscuro","oscuro"),("AppIconAuto","claro","oscuro")]:
+    d=root/(name+".appiconset")
+    d.mkdir(exist_ok=True)
+    (d/"Contents.json").write_text(json.dumps({"images":[base,night],"info":{"author":"xcode","version":1}}))
+    (d/"icon.png").write_bytes(pathlib.Path("ios/icons/%s.png"%light).read_bytes())
+    (d/"dark.png").write_bytes(pathlib.Path("ios/icons/%s.png"%dark).read_bytes())
 PY
 # Los PNG salen de los vectores de Android y van guardados: así la Mac no tiene que compilar librsvg.
 cp ios/icons/app.png ios/Assets.xcassets/AppIcon.appiconset/icon.png
