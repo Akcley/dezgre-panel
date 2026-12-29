@@ -58,6 +58,10 @@ public final class PanelWebActivity extends Activity {
     /** Fondo que la propia web dice que está pintando en cada tema (0 = todavía no lo dijo). */
     private int webLightColor, webDarkColor;
     private long accessHoldStarted;
+    /** Última página del panel: ahí se vuelve si el sistema cierra la app o la página. */
+    private String lastPageUrl;
+    private static long lastRebuildAt = -60000L;
+    private static final String STATE_URL = "dezgre.url";
     private long lastReopenAt;
     private int themeResolveAttempts = 0;
     private boolean sessionBusy = false;
@@ -74,6 +78,8 @@ public final class PanelWebActivity extends Activity {
         Window window = getWindow();
         window.setStatusBarColor(startColor);
         window.setNavigationBarColor(startColor);
+        // Lo que asoma mientras sube el teclado es la ventana: debe tener el color del tema, no blanco.
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(startColor));
         setLightSystemBars(!startDark);
 
         String accessUrl = getIntent().getStringExtra(EXTRA_ACCESS_URL);
@@ -97,7 +103,9 @@ public final class PanelWebActivity extends Activity {
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
         if (Build.VERSION.SDK_INT >= 26) {
-            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
+            // false: la página conserva su prioridad con la app oculta o la pantalla apagada,
+            // para que al volver siga donde estaba sin cargar de nuevo.
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         }
         root.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -114,12 +122,14 @@ public final class PanelWebActivity extends Activity {
         configureWebView();
         startAccessHold();
 
-        if (savedInstanceState != null && webView.restoreState(savedInstanceState) != null) {
-            mainFrameCommitted = true;
-            webView.setAlpha(1f);
-            synchronizePanelTheme(webView, false);
-            dismissPreload(false);
-            return;
+        if (savedInstanceState != null) {
+            lastPageUrl = savedInstanceState.getString(STATE_URL);
+            // La pantalla de carga se queda hasta que la página se pinta: nunca una pantalla vacía.
+            if (webView.restoreState(savedInstanceState) != null) return;
+            if (lastPageUrl != null) {
+                webView.loadUrl(lastPageUrl);
+                return;
+            }
         }
         webView.loadUrl(accessUrl);
     }
@@ -127,6 +137,7 @@ public final class PanelWebActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         if (webView != null) webView.saveState(outState);
+        if (lastPageUrl != null) outState.putString(STATE_URL, lastPageUrl);
         super.onSaveInstanceState(outState);
     }
 
@@ -206,6 +217,7 @@ public final class PanelWebActivity extends Activity {
             /** Los cambios de página dentro de la web no recargan: llegan solo por aquí. */
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                if (url != null && url.startsWith("https://") && !isPanelLogin(url) && !isPanelAccess(url)) lastPageUrl = url;
                 if (isPanelLogin(url)) sessionExpired();
                 else if (!preloadDismissed && !isPanelAccess(url)) {
                     themeResolveAttempts = 0;
@@ -233,6 +245,13 @@ public final class PanelWebActivity extends Activity {
                 CookieManager.getInstance().flush();
                 synchronizePanelTheme(view, true);
                 scheduleThemeConfirmations(view);
+            }
+
+            /** El sistema cerró la página para liberar memoria: se vuelve a abrir donde estaba, sin cerrar la app. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (view == webView) rebuildPanel();
+                return true;
             }
 
             @Override
@@ -279,6 +298,21 @@ public final class PanelWebActivity extends Activity {
                 download(url, userAgent, contentDisposition, mimeType);
             }
         });
+    }
+
+    private void rebuildPanel() {
+        WebView gone = webView;
+        webView = null;
+        if (root != null) root.removeView(gone);
+        gone.destroy();
+        long now = android.os.SystemClock.elapsedRealtime();
+        // Si se cae dos veces seguidas no se insiste.
+        if (now - lastRebuildAt < 20000L) {
+            finish();
+            return;
+        }
+        lastRebuildAt = now;
+        recreate();
     }
 
     private static boolean isPanelPage(String url, String page) {
@@ -545,6 +579,7 @@ public final class PanelWebActivity extends Activity {
         Window window = getWindow();
         window.setStatusBarColor(color);
         window.setNavigationBarColor(color);
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(color));
 
         // Keep the navigation area opaque and theme-matched. No edge-to-edge/Insets
         // startup configuration is used, preserving the stable 0.1.24 safe area.
@@ -767,6 +802,7 @@ public final class PanelWebActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        CookieManager.getInstance().flush();
         // El ícono se cambia al salir de la app, para no interrumpir lo que se está haciendo.
         if (!isChangingConfigurations() && fileChooserCallback == null) AppIcons.apply(this);
     }
