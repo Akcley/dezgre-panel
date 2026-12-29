@@ -12,6 +12,11 @@ public final class PayRecoveryWorker extends Worker {
     @Override public Result doWork(){
         Context c=getApplicationContext();
         if(PayCapture.hasPermission(c))PayNotificationListener.requestRefresh(c);
+        if(!PayNotificationListener.alive()){
+            // Keep the process up long enough to rebind, then tell the panel how it went.
+            try{Thread.sleep(10000);PayNotificationListener.forceRebind(c,false);Thread.sleep(5000);}catch(InterruptedException ignored){return Result.success();}
+        }
+        try{String token=PayCapture.bearer(c);if(!PayCapture.scope(token).isEmpty())PayCapture.request(c,token,null);}catch(Exception ignored){}
         return Result.success();
     }
 }

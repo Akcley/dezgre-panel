@@ -28,11 +28,31 @@ public final class PayNotificationListener extends NotificationListenerService {
     private volatile boolean connected=false;
     private android.net.ConnectivityManager connectivity;
     private android.net.ConnectivityManager.NetworkCallback networkCallback;
+    private static volatile long lastToggle=0;
+    static boolean alive(){PayNotificationListener l=active;return l!=null&&l.connected;}
+    static long lastDetected(android.content.Context context){return context.getSharedPreferences("dezgre_pay_status_v1",MODE_PRIVATE).getLong("detected",0);}
+    /** Android often leaves a killed listener unbound and ignores requestRebind.
+     * Switching the component off and on again makes the system bind it. */
+    static synchronized void forceRebind(android.content.Context context,boolean manual){
+        if(alive()&&!manual)return;
+        if(!PayCapture.hasPermission(context))return;
+        long now=SystemClock.elapsedRealtime();
+        if(!manual&&lastToggle!=0&&now-lastToggle<600000)return;
+        lastToggle=now;
+        android.content.ComponentName component=new android.content.ComponentName(context,PayNotificationListener.class);
+        android.content.pm.PackageManager manager=context.getPackageManager();
+        try{manager.setComponentEnabledSetting(component,android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,android.content.pm.PackageManager.DONT_KILL_APP);}
+        catch(Exception ignored){}
+        finally{try{manager.setComponentEnabledSetting(component,android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,android.content.pm.PackageManager.DONT_KILL_APP);}catch(Exception ignored){}}
+        if(android.os.Build.VERSION.SDK_INT>=24)try{requestRebind(component);}catch(Exception ignored){}
+    }
     static void requestRefresh(android.content.Context context){
         PayNotificationListener l=active;
         if(l!=null&&l.connected){l.timer.removeCallbacks(l.refresh);l.timer.post(l.refresh);}
         else if(PayCapture.hasPermission(context)&&android.os.Build.VERSION.SDK_INT>=24){
             try{requestRebind(new android.content.ComponentName(context,PayNotificationListener.class));}catch(Exception ignored){}
+            android.content.Context app=context.getApplicationContext();
+            new Handler(Looper.getMainLooper()).postDelayed(()->forceRebind(app,false),8000);
         }
         if(PayCapture.hasPermission(context))PayRecoveryWorker.schedule(context);
     }
@@ -164,5 +184,6 @@ public final class PayNotificationListener extends NotificationListenerService {
         OneTimeWorkRequest job=new OneTimeWorkRequest.Builder(PayUploadWorker.class).setConstraints(network)
             .setInputData(data).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build();
         WorkManager.getInstance(this).enqueueUniqueWork("dezgre-pay-"+eventId,ExistingWorkPolicy.KEEP,job);
+        getSharedPreferences("dezgre_pay_status_v1",MODE_PRIVATE).edit().putLong("detected",now).apply();
     }
 }

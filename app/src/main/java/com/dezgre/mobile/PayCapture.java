@@ -20,6 +20,12 @@ final class PayCapture {
     private static final String PREFS="dezgre_pay_local_consent_v1";
     private PayCapture(){}
 
+    /** Reports the listener state. A just-started process says nothing until Android had time to bind it. */
+    private static String endpoint(){
+        if(PayNotificationListener.alive())return ENDPOINT+"&listener=1";
+        if(Build.VERSION.SDK_INT>=24&&android.os.SystemClock.elapsedRealtime()-android.os.Process.getStartElapsedRealtime()>8000)return ENDPOINT+"&listener=0";
+        return ENDPOINT;
+    }
     static String scope(String bearer){
         try{
             String[] parts=bearer.split("\\.");
@@ -122,7 +128,7 @@ final class PayCapture {
             public void onError(ApiClient.ApiException e){failure.set(e);done.countDown();}
         };
         try{
-            if(body==null)api.get(ENDPOINT,bearer,cb);else api.post(ENDPOINT,bearer,body,cb);
+            if(body==null)api.get(endpoint(),bearer,cb);else api.post(endpoint(),bearer,body,cb);
             if(!done.await(40,TimeUnit.SECONDS))throw new java.io.IOException("Timeout");
             if(failure.get()!=null)throw failure.get();
             if(result.get()==null)throw new java.io.IOException("Empty response");

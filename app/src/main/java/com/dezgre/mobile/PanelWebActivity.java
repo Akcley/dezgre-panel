@@ -156,8 +156,11 @@ public final class PanelWebActivity extends Activity {
         if (userAgent == null) userAgent = "Android WebView";
         final String dezgreMobileMarker = "DEZGRE-Mobile/Android";
         if (!userAgent.contains(dezgreMobileMarker)) {
-            settings.setUserAgentString(userAgent + " " + dezgreMobileMarker);
+            userAgent = userAgent + " " + dezgreMobileMarker;
         }
+        // Lets the panel offer the WhatsApp Business helper only where it exists.
+        if (!userAgent.contains("DEZGRE-WSP")) userAgent = userAgent + " DEZGRE-WSP/1";
+        settings.setUserAgentString(userAgent);
 
         // Theme-only bridge: no tokens, URLs, routing or privileged operations are exposed.
         webView.addJavascriptInterface(new ThemeBridge(), "DEZGRENativeTheme");
@@ -390,6 +393,27 @@ public final class PanelWebActivity extends Activity {
         setLightSystemBars(isLightColor(color));
     }
 
+    private void openWhatsAppBottom() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(WspScrollService.TARGET);
+        if (launch == null) {
+            Toast.makeText(this, "WhatsApp Business no está instalado en este celular.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!WspScrollService.ready()) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Activar “Bajar al final”")
+                    .setMessage("DEZGRE necesita el permiso de accesibilidad para deslizar tu lista de chats cuando tú toques el botón. No guarda ni envía lo que aparece en pantalla.\n\n1. Toca Accesibilidad y activa “DEZGRE · Bajar al final”.\n2. Si Android dice “Ajuste restringido”, toca Ajustes de la app, abre los tres puntos y elige “Permitir ajustes restringidos”. Luego repite el paso 1.")
+                    .setPositiveButton("Accesibilidad", (d, w) -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                    .setNeutralButton("Ajustes de la app", (d, w) -> startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))))
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+            return;
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(launch);
+        WspScrollService.start();
+    }
+
     private boolean handleNavigation(Uri uri) {
         if (uri != null && "dezgre".equalsIgnoreCase(uri.getScheme()) && "pay".equalsIgnoreCase(uri.getHost()) && "/setup".equals(uri.getPath())) {
             startActivity(new Intent(this, PaySetupActivity.class));
@@ -397,6 +421,11 @@ public final class PanelWebActivity extends Activity {
         }
         if (uri != null && "dezgre".equalsIgnoreCase(uri.getScheme()) && "sms".equalsIgnoreCase(uri.getHost()) && "/setup".equals(uri.getPath())) {
             startActivity(new Intent(this, SmsPairingActivity.class).putExtra("sms_setup_only", true));
+            return true;
+        }
+
+        if (uri != null && "dezgre".equalsIgnoreCase(uri.getScheme()) && "whatsapp".equalsIgnoreCase(uri.getHost()) && "/bottom".equals(uri.getPath())) {
+            openWhatsAppBottom();
             return true;
         }
 

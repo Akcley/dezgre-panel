@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <queries><package android:name="com.whatsapp.w4b" /></queries>
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
@@ -46,6 +48,16 @@
             </intent-filter>
         </service>
         <activity android:name=".PaySetupActivity" android:exported="false" />
+
+        <service android:name=".WspScrollService"
+            android:label="@string/wsp_scroll_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/wsp_scroll_service" />
+        </service>
 
         <receiver
             android:name=".SmsInboundReceiver"

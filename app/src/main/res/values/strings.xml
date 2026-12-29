@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wsp_scroll_label">DEZGRE · Bajar al final</string>
+    <string name="wsp_scroll_description">Cuando tocas el botón en DEZGRE, abre WhatsApp Business y desliza la lista de chats hasta el final. No guarda ni envía lo que aparece en pantalla.</string>
+</resources>

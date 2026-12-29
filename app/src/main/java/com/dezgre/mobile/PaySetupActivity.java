@@ -27,7 +27,7 @@ public final class PaySetupActivity extends Activity {
     private static volatile String lastPendingOffer="";
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     private LinearLayout content;
-    private static final int GREEN=0xff06402b, BG=0xfff5f5f6, SURFACE=0xffffffff, TEXT=0xff17251f, MUTED=0xff59665f, BORDER=0xffdce5df, SOFT=0xffedf5f0;
+    private static final int INK=0xff0a0a0a, BG=0xfff4f4f5, SURFACE=0xffffffff, TEXT=0xff0a0a0a, MUTED=0xff62626b, BORDER=0xffe4e4e7, SOFT=0xfff1f1f3;
     private PayCapture.Account pending;
     private String pendingHash="",pendingScope="";
     private boolean awaitingPermission=false,busy=false;
@@ -57,7 +57,7 @@ public final class PaySetupActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        getWindow().setStatusBarColor(GREEN);
+        getWindow().setStatusBarColor(INK);
         getWindow().setNavigationBarColor(BG);
         if(android.os.Build.VERSION.SDK_INT>=26)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
@@ -81,14 +81,14 @@ public final class PaySetupActivity extends Activity {
         parent.addView(box,new LinearLayout.LayoutParams(-1,-2));gap(parent,12);return box;
     }
     private void header(){
-        TextView brand=text("DEZGRE  /  PAY",12,GREEN,true);brand.setLetterSpacing(.08f);content.addView(brand);gap(content,8);
+        TextView brand=text("DEZGRE  /  PAY",12,INK,true);brand.setLetterSpacing(.08f);content.addView(brand);gap(content,8);
         content.addView(text("Cuentas de pago",26,TEXT,true));gap(content,8);
         line("Administra la recepción de pagos empresariales en este dispositivo.");
     }
     private Button action(String label,boolean primary,Runnable callback){
         Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(14);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-        b.setTextColor(primary?Color.WHITE:GREEN);b.setBackground(new android.graphics.drawable.RippleDrawable(
-            ColorStateList.valueOf(0x2206402b),shape(primary?GREEN:SURFACE,primary?GREEN:BORDER,12),null));
+        b.setTextColor(primary?Color.WHITE:INK);b.setBackground(new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x22000000),shape(primary?INK:SURFACE,primary?INK:BORDER,12),null));
         b.setStateListAnimator(null);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(12),dp(8),dp(12),dp(8));
         b.setOnClickListener(v->callback.run());return b;
     }
@@ -98,12 +98,41 @@ public final class PaySetupActivity extends Activity {
     private void button(String label,Runnable callback){button(content,label,!"Cerrar".equals(label),callback);}
     private void accountCard(PayCapture.Account a,String scope,boolean active){
         LinearLayout box=card(content);
-        box.addView(text(a.providerName,12,GREEN,true));gap(box,5);box.addView(text(a.label,19,TEXT,true));gap(box,8);
-        TextView status=text(active?"Autorizada":"Pendiente de autorización",12,active?GREEN:0xff795b24,true);
+        box.addView(text(a.providerName,12,INK,true));gap(box,5);box.addView(text(a.label,19,TEXT,true));gap(box,8);
+        TextView status=text(active?"Autorizada":"Pendiente de autorización",12,active?INK:0xff795b24,true);
         status.setPadding(dp(10),dp(5),dp(10),dp(5));status.setBackground(shape(active?SOFT:0xfffff5e2,0,20));
         box.addView(status,new LinearLayout.LayoutParams(-2,-2));gap(box,6);
         button(box,active?"Revisar autorización":"Autorizar cuenta",true,()->ask(a,scope));
         if(a.consented||!PayCapture.receiverHash(this,scope,a).isEmpty())button(box,"Desactivar cuenta",false,()->disable(a,scope));
+    }
+    private void statusRow(LinearLayout box,String name,String value,boolean ok){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(text(name,13,MUTED,false),new LinearLayout.LayoutParams(0,-2,1));
+        row.addView(text(value,13,ok?TEXT:0xffc62f35,true));
+        gap(box,10);box.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private boolean batteryFree(){
+        android.os.PowerManager power=(android.os.PowerManager)getSystemService(POWER_SERVICE);
+        return power!=null&&power.isIgnoringBatteryOptimizations(getPackageName());
+    }
+    private void statusCard(){
+        boolean permission=PayCapture.hasPermission(this),alive=PayNotificationListener.alive(),battery=batteryFree();
+        long last=PayNotificationListener.lastDetected(this);
+        LinearLayout box=card(content);box.addView(text("Estado de la captura",15,TEXT,true));
+        statusRow(box,"Acceso a notificaciones",permission?"Permitido":"Sin permiso",permission);
+        statusRow(box,"Lector",alive?"Conectado":"Apagado",alive);
+        statusRow(box,"Batería",battery?"Sin restricciones":"Restringida",battery);
+        statusRow(box,"Último pago detectado",last==0?"Ninguno todavía":new java.text.SimpleDateFormat("dd/MM HH:mm",java.util.Locale.US).format(new java.util.Date(last)),true);
+        if(permission)button(box,"Reconectar",true,()->{
+            PayNotificationListener.forceRebind(this,true);
+            Toast.makeText(this,"Reconectando el lector…",Toast.LENGTH_SHORT).show();
+            content.postDelayed(()->{PayNotificationListener.requestRefresh(this);load();},3500);
+        });
+        if(!battery)button(box,"Permitir en segundo plano",false,this::openBatterySettings);
+    }
+    private void openBatterySettings(){
+        try{startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,android.net.Uri.parse("package:"+getPackageName())));}
+        catch(Exception first){try{startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}catch(Exception ignored){}}
     }
     private void load(){
         if(busy)return;busy=true;content.removeAllViews();header();line("Consultando configuración…");
@@ -115,10 +144,11 @@ public final class PaySetupActivity extends Activity {
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed())return;
                     busy=false;content.removeAllViews();header();
-                    LinearLayout info=card(content);info.addView(text("Privacidad y seguridad",15,GREEN,true));gap(info,6);
+                    LinearLayout info=card(content);info.addView(text("Privacidad y seguridad",15,INK,true));gap(info,6);
                     info.addView(text("Solo pagos entrantes de cuentas empresariales autorizadas. Se comparte el importe, la fecha, el remitente enmascarado y, para Yape, el código de 3 dígitos del comprobante. No se comparten claves, códigos de inicio de sesión, saldos ni mensajes personales.",13,MUTED,false));
                     if(!result.optBoolean("captureEnabled"))line("La recepción aún está desactivada en el servidor.");
                     if(accounts.isEmpty())line("No hay cuentas con detector validado para este dispositivo.");
+                    statusCard();
                     for(PayCapture.Account a:accounts){
                         boolean active=a.consented&&a.enabled&&!PayCapture.receiverHash(this,scope,a).isEmpty()&&PayCapture.hasPermission(this);
                         accountCard(a,scope,active);
@@ -132,13 +162,13 @@ public final class PaySetupActivity extends Activity {
     private void ask(PayCapture.Account a,String scope){
         if(busy)return;
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(20),dp(20),dp(20),dp(20));box.setBackground(shape(SURFACE,BORDER,22));
-        box.addView(text("DEZGRE PAY",12,GREEN,true));gap(box,8);box.addView(text("Autorizar "+a.label,22,TEXT,true));gap(box,12);
+        box.addView(text("DEZGRE PAY",12,INK,true));gap(box,8);box.addView(text("Autorizar "+a.label,22,TEXT,true));gap(box,12);
         TextView disclosure=text("",14,MUTED,false);
         disclosure.setText(a.version==2?"Autoriza únicamente si Yape en este celular recibe pagos exclusivamente de la empresa. Si también recibe pagos personales, no lo habilites. DEZGRE PAY transmite importe, fecha, remitente ya enmascarado y el código de verificación de 3 dígitos del comprobante de pago, si están disponibles. No transmite códigos de inicio de sesión, claves ni textos completos. Puedes revocar el acceso en Android o el CRM.":"Android concede acceso a notificaciones a DEZGRE. La función solo examinará avisos nuevos de "+a.provider+" ("+a.pkg+") que coincidan con el receptor empresarial autorizado. Solo enviará importe, fecha e identificador de cuenta a DEZGRE PAY. No habilites una cuenta mixta o personal. Puedes revocar el acceso en Android o en el CRM.");
         if(a.version==3)disclosure.setText("Autoriza únicamente avisos empresariales de "+a.providerName+". "+(a.receiverRequired()?"Se exige coincidencia exacta con el receptor empresarial. ":"La aplicación debe recibir exclusivamente pagos de la empresa. ")+"Se transmite importe, fecha y remitente enmascarado si la regla lo permite. "+(a.rule.receiptAllowed()?"También el código de tres dígitos del comprobante, si existe. ":"")+"No se transmiten claves, códigos de autenticación, saldos ni textos completos. Puedes revocar el acceso.");
         box.addView(disclosure);gap(box,12);
         EditText receiver=new EditText(this);receiver.setSingleLine(true);receiver.setTextSize(14);receiver.setTextColor(TEXT);receiver.setHintTextColor(MUTED);receiver.setPadding(dp(12),dp(10),dp(12),dp(10));receiver.setBackground(shape(BG,BORDER,12));receiver.setHint("Receptor exacto después de: "+a.receiver);if(a.receiverRequired()){if(a.version==3)receiver.setHint("Receptor empresarial exacto");box.addView(receiver);gap(box,10);}
-        CheckBox check=new CheckBox(this);check.setTextColor(TEXT);check.setTextSize(14);check.setButtonTintList(ColorStateList.valueOf(GREEN));check.setPadding(dp(4),dp(8),dp(4),dp(8));check.setBackground(shape(SOFT,0,12));check.setText(a.version==2?"Confirmo que esta aplicación Yape recibe exclusivamente pagos empresariales y autorizo la lectura de esos avisos.":"Confirmo que esta cuenta es exclusivamente empresarial, que el receptor corresponde a la empresa y autorizo esta lectura.");if(a.version==3)check.setText(a.receiverRequired()?"Confirmo el receptor empresarial exacto y autorizo estos avisos.":"Confirmo que esta aplicación recibe exclusivamente pagos empresariales y autorizo estos avisos.");box.addView(check);
+        CheckBox check=new CheckBox(this);check.setTextColor(TEXT);check.setTextSize(14);check.setButtonTintList(ColorStateList.valueOf(INK));check.setPadding(dp(4),dp(8),dp(4),dp(8));check.setBackground(shape(SOFT,0,12));check.setText(a.version==2?"Confirmo que esta aplicación Yape recibe exclusivamente pagos empresariales y autorizo la lectura de esos avisos.":"Confirmo que esta cuenta es exclusivamente empresarial, que el receptor corresponde a la empresa y autorizo esta lectura.");if(a.version==3)check.setText(a.receiverRequired()?"Confirmo el receptor empresarial exacto y autorizo estos avisos.":"Confirmo que esta aplicación recibe exclusivamente pagos empresariales y autorizo estos avisos.");box.addView(check);
         Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ScrollView modalScroll=new ScrollView(this);modalScroll.setFillViewport(false);modalScroll.addView(box);dialog.setContentView(modalScroll);
         button(box,"Continuar",true,()->{
@@ -173,8 +203,11 @@ public final class PaySetupActivity extends Activity {
         }
         startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
     }
+    private boolean resumed=false;
     @Override protected void onResume(){
         super.onResume();
+        if(resumed&&!awaitingPermission)load(); // Refresh the status after returning from Android settings.
+        resumed=true;
         if(awaitingPermission){
             awaitingPermission=false;
             if(PayCapture.hasPermission(this))completeConsent();
