@@ -18,7 +18,8 @@ svg='<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox=
 pathlib.Path("ios/brand.svg").write_text(svg)
 for folder,images in [
     ("AppIcon.appiconset",[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}]),
-    ("Brand.imageset",[{"filename":"icon.png","idiom":"universal","scale":"1x"}])]:
+    ("Brand.imageset",[{"filename":"icon.png","idiom":"universal","scale":"1x"}]),
+    ("BrandMono.imageset",[{"filename":"icon.png","idiom":"universal","scale":"1x"}])]:
     d=root/folder
     d.mkdir(exist_ok=True)
     (d/"Contents.json").write_text(json.dumps({"images":images,"info":{"author":"xcode","version":1}}))
@@ -27,4 +28,5 @@ rsvg-convert -w 1024 -h 1024 --background-color white ios/brand.svg -o ios/Asset
 sips -s format jpeg ios/Assets.xcassets/AppIcon.appiconset/icon.png --out ios/icon-opaque.jpg >/dev/null
 sips -s format png ios/icon-opaque.jpg --out ios/Assets.xcassets/AppIcon.appiconset/icon.png >/dev/null
 cp ios/Assets.xcassets/AppIcon.appiconset/icon.png ios/Assets.xcassets/Brand.imageset/icon.png
+rsvg-convert -w 512 -h 512 ios/logo-mono.svg -o ios/Assets.xcassets/BrandMono.imageset/icon.png
 (cd ios && xcodegen generate)

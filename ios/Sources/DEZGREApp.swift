@@ -87,8 +87,11 @@ private struct Store: Identifiable {
     @Published var stores: [Store] = []
     @Published var panelURL: URL?
     @Published var hasSession = false
-    @Published var panelColor = Color(uiColor: .systemBackground)
-    @Published var panelDark = false
+    @Published var panelColor = Color(uiColor: UserDefaults.standard.bool(forKey:"panel_dark") ? Look.darkPanel : Look.lightPanel)
+    @Published var panelDark = UserDefaults.standard.bool(forKey:"panel_dark")
+    /// Falso mientras se abre el panel: la pantalla de carga tapa "Abriendo tu tienda…".
+    @Published var panelReady = false
+    @Published var notice: String?
     @Published var pushIssue: String?
     @Published var pushRoute: DEZGRENotificationRoute?
     private var reportedPushIssue = ""
@@ -97,6 +100,8 @@ private struct Store: Identifiable {
     private var ticket = ""
     private var tokens = Vault.load()
     private var didStart = false
+    private var webColors: [String:UIColor] = [:]
+    private var lastReopen = Date.distantPast
     private var pushRegisteredFor = ""
     private var registeringPush = false
     private var pushRequested = false
@@ -166,6 +171,63 @@ private struct Store: Identifiable {
             try await openPanel()
         } catch { message = error.localizedDescription }
     }
+    func loginWithCode(_ raw: String) async {
+        guard !busy else { return }
+        let value = raw.replacingOccurrences(of:"-",with:"")
+        guard value.count == 8 else { message = "El código tiene 8 letras o números."; return }
+        busy = true; message = ""
+        Vault.clear(); tokens=[:]; ticket=""; stores=[]
+        defer { busy = false }
+        do {
+            let result = try await api.request("POST", "/auth/code", body: ["code":value, "deviceId":deviceId])
+            guard let access = result["access_token"] as? String, !access.isEmpty else { throw APIError(status:0,message:"No se pudo iniciar la sesión. Inténtalo nuevamente.") }
+            try persist(result)
+            try await openPanel()
+        } catch { message = error.localizedDescription }
+    }
+    func forgotPassword(_ email: String) async {
+        let value = email.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard value.contains("@"), value.contains(".") else { notice = "Escribe un correo válido."; return }
+        do {
+            let result = try await api.request("POST", "/auth/forgot-password", body: ["email":value])
+            notice = result["message"] as? String ?? "Si el correo está registrado, te llegará un enlace."
+        } catch { notice = error.localizedDescription }
+    }
+    func switchStore(_ storeId: Int64) async {
+        guard !busy, storeId > 0 else { return }
+        busy = true; message = ""
+        defer { busy = false }
+        do {
+            let body: [String:Any] = ["storeId":storeId, "deviceId":deviceId]
+            let result: [String:Any]
+            do { result = try await api.request("POST", "/auth/switch-store", bearer:tokens["access"], body:body) }
+            catch let error as APIError where error.status == 401 {
+                try await refresh()
+                result = try await api.request("POST", "/auth/switch-store", bearer:tokens["access"], body:body)
+            }
+            panelURL = nil
+            try persist(result)
+            pushRegisteredFor = ""
+            try await openPanel()
+        } catch { message = error.localizedDescription }
+    }
+    /// La web pidió iniciar sesión: se renueva el acceso o se vuelve al inicio de la app.
+    func sessionExpired() {
+        guard panelURL != nil else { return }
+        panelURL = nil
+        let again = Date().timeIntervalSince(lastReopen) < 60
+        lastReopen = Date()
+        Task { if again { await self.logout() } else { await self.retry() } }
+    }
+    func applyTheme(_ mode: String, _ hex: String?) {
+        guard mode == "dark" || mode == "light" else { return }
+        let dark = mode == "dark"
+        // Un fondo claro en tema oscuro (o al revés) es una lectura a medio pintar: se ignora.
+        if let hex = hex, let color = Look.color(hex), Look.isDark(color) == dark { webColors[mode] = color }
+        UserDefaults.standard.set(dark, forKey:"panel_dark")
+        panelDark = dark
+        panelColor = Color(uiColor: webColors[mode] ?? (dark ? Look.darkPanel : Look.lightPanel))
+    }
     private func persist(_ json: [String:Any]) throws {
         guard let access = json["access_token"] as? String, !access.isEmpty else { throw APIError(status:0,message:"Sesión inválida.") }
         let next = ["access":access,"refresh":json["refresh_token"] as? String ?? "", "deviceId":deviceId]
@@ -188,11 +250,14 @@ private struct Store: Identifiable {
     }
     private func openPanel() async throws {
         if tokens["access"]?.isEmpty != false { try await refresh() }
-        do { panelURL = try await accessPanel() }
+        var next: URL
+        do { next = try await accessPanel() }
         catch let error as APIError where error.status == 401 || error.status == 403 {
             try await refresh()
-            panelURL = try await accessPanel()
+            next = try await accessPanel()
         }
+        panelReady = false
+        panelURL = next
         hasSession = true
         if !pushRequested {
             pushRequested = true
@@ -217,7 +282,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.40"
+                "deviceId":deviceId, "appVersion":"0.1.45"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -246,20 +311,6 @@ private struct Store: Identifiable {
         panelURL=nil;password="";stores=[];ticket="";self.message=message
         webData.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast){}
     }
-    func webLoginReached() {
-        guard panelURL != nil else{return}
-        let access=tokens["access"] ?? ""
-        let oldDevice=deviceId
-        clearSession()
-        // The panel can log out within WKWebView; try to revoke the scoped
-        // APNs registration, even when the panel has already dropped its cookie.
-        if !access.isEmpty {
-            Task {
-                do {_ = try await api.request("DELETE","/notifications/devices/"+oldDevice,bearer:access)}
-                catch {logger.warning("Server must revoke stale APNs registration when the web session expires")}
-            }
-        }
-    }
     func retry() async {
         guard !busy else { return }; busy = true; message = ""; hasSession = !tokens.isEmpty
         defer { busy = false }
@@ -272,12 +323,15 @@ private struct Store: Identifiable {
         guard !busy else { return }; busy = true; message = ""
         defer { busy = false }
         do {
+            if tokens["refresh"]?.isEmpty == false { try await refresh() }
             if let access=tokens["access"],!access.isEmpty {
-                // Android parity: scoped device unregister happens BEFORE session revocation.
+                // El registro de avisos se quita antes de revocar la sesión; si no existe, se sigue.
+                _ = try? await api.request("DELETE","/notifications/devices/"+deviceId,bearer:access)
                 // If server is offline keep the session so the user can retry securely.
-                _ = try await api.request("DELETE","/notifications/devices/"+deviceId,bearer:access)
                 _ = try await api.request("POST","/auth/logout",bearer:access,body:["deviceId":deviceId])
             }
+            clearSession()
+        } catch let error as APIError where error.status == 401 || error.status == 403 {
             clearSession()
         } catch { message = error.localizedDescription }
     }
@@ -287,13 +341,17 @@ private struct Store: Identifiable {
 private struct Panel: UIViewRepresentable {
     let url: URL
     let dataStore: WKWebsiteDataStore
+    let background: UIColor
     let onError: (String) -> Void
     let onLogin: () -> Void
-    let onColor: (UIColor) -> Void
-    let topInset: CGFloat
-    let bottomInset: CGFloat
+    let onLogout: () -> Void
+    let onSwitch: (Int64) -> Void
+    let onReady: () -> Void
+    let onTheme: (String, String?) -> Void
     let pushRoute: DEZGRENotificationRoute?
-    func makeCoordinator() -> Coordinator { Coordinator(initialHost:url.host ?? "", onError:onError, onLogin:onLogin,onColor:onColor) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(initialHost:url.host ?? "", onError:onError, onLogin:onLogin, onLogout:onLogout, onSwitch:onSwitch, onReady:onReady, onTheme:onTheme)
+    }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = dataStore
@@ -301,81 +359,49 @@ private struct Panel: UIViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.allowsAirPlayForMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
-        config.applicationNameForUserAgent = "DEZGRE-Mobile/iOS"
+        // DEZGRE-APP/2: el panel sirve el diseño de app. DEZGRE-NATIVE: cambia de tienda y sale por su cuenta.
+        config.applicationNameForUserAgent = "DEZGRE-Mobile/iOS DEZGRE-APP/2 DEZGRE-NATIVE/3"
         config.userContentController.add(context.coordinator,name:"dezgrePanelColor")
-        let themeScript = """
+        let themeBridge = """
+        window.DEZGRENativeTheme = {
+          onThemeChanged: function (mode) { window.webkit.messageHandlers.dezgrePanelColor.postMessage({ mode: String(mode) }); },
+          onColor: function (mode, color) { window.webkit.messageHandlers.dezgrePanelColor.postMessage({ mode: String(mode), color: String(color) }); }
+        };
+        """
+        // Con la escala fija, el iPhone no hace zoom al abrir el teclado en un campo de texto.
+        let fixedScale = """
         (() => {
-          const root = document.documentElement;
-          if (!root) return;
-          const style = document.createElement('style');
-          style.id = 'dezgre-ios-edge-to-edge';
-          style.textContent = `
-            html { --dz-ios-top: 0px; /* UIKit reserves status-bar height, not CSS. */
-                   --dz-ios-bottom: max(env(safe-area-inset-bottom, 0px), var(--dz-native-bottom, 0px)); }
-            html:has(.panelShell) body { margin:0 !important; }
-            @media (max-width:900px) {
-              .panelShell { padding-top:calc(var(--panel-mobile-topbar-height,58px) + var(--dz-ios-top)) !important;
-                min-height:100dvh !important; box-sizing:border-box !important; }
-              .panelShell > .panelMobileTopbar { box-sizing:border-box !important;
-                padding-top:calc(8px + var(--dz-ios-top)) !important;
-                height:calc(var(--panel-mobile-topbar-height,58px) + var(--dz-ios-top)) !important;
-                min-height:calc(var(--panel-mobile-topbar-height,58px) + var(--dz-ios-top)) !important; }
-              .panelShell > .panelContent { box-sizing:border-box !important; padding-bottom:calc(var(--dz-ios-bottom) + var(--dz-content-bottom, 52px)) !important; }
-              .panelShell > .panelSidebar { padding-top:calc(24px + var(--dz-ios-top)) !important; padding-bottom:calc(18px + var(--dz-ios-bottom)) !important; }
-            }
-            @media (min-width:901px) {
-              .panelShell { padding-top:var(--dz-ios-top) !important; min-height:100dvh !important; box-sizing:border-box !important; }
-              .panelShell > .panelSidebar { padding-top:calc(20px + var(--dz-ios-top)) !important; }
-              .panelShell > .panelContent { padding-bottom:calc(76px + var(--dz-ios-bottom)) !important; }
-            }
-            html:not(:has(.panelShell)) body { padding-top:var(--dz-ios-top); padding-bottom:var(--dz-ios-bottom); }
-          `;
-          let previous = '';
-          let scheduled = false;
-          function update() {
-            scheduled=false;
-            const shell=document.querySelector('.panelShell');
-            const top=document.querySelector('.panelMobileTopbar');
-            const content=document.querySelector('.panelContent');
-            if (!style.isConnected && document.head) {
-              if (content) {
-                const saved = getComputedStyle(content).paddingBottom;
-                if (saved) root.style.setProperty('--dz-content-bottom',saved);
-              }
-              document.head.appendChild(style);
-            }
-            const meta=document.querySelector('meta[name="viewport"]');
-            if (meta && !/viewport-fit\\s*=\\s*cover/i.test(meta.content)) meta.content=meta.content.replace(/,?\\s*viewport-fit\\s*=\\s*[^,]+/i,'')+', viewport-fit=cover';
-            const node=top || shell || document.body;
-            if (!node) return;
-            let c=getComputedStyle(node).backgroundColor;
-            if (!c || c==='transparent' || c==='rgba(0, 0, 0, 0)') c=getComputedStyle(shell || document.body).backgroundColor;
-            if (c && c!==previous) {previous=c; window.webkit.messageHandlers.dezgrePanelColor.postMessage(c);}
-          }
-          function queue() { if (!scheduled) {scheduled=true;requestAnimationFrame(update);} }
-          window.addEventListener('pageshow',queue);
-          window.addEventListener('resize',queue);
-          new MutationObserver(queue).observe(root,{attributes:true,childList:true,subtree:true,attributeFilter:['class','style','data-theme','data-panel-theme']});
-          update();
+          const want = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
+          const fix = () => { const meta = document.querySelector('meta[name="viewport"]'); if (meta && meta.content !== want) meta.content = want; };
+          fix();
+          new MutationObserver(fix).observe(document.documentElement, { childList: true, subtree: true });
         })();
         """
-        config.userContentController.addUserScript(WKUserScript(source:themeScript,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+        config.userContentController.addUserScript(WKUserScript(source:themeBridge,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        config.userContentController.addUserScript(WKUserScript(source:fixedScale,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         let web = WKWebView(frame:.zero, configuration:config)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
         web.scrollView.bounces = false
-        web.underPageBackgroundColor = .systemBackground
+        web.isOpaque = false
+        web.backgroundColor = background
+        web.scrollView.backgroundColor = background
+        web.underPageBackgroundColor = background
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.customUserAgent = nil
+        context.coordinator.watch(web)
         web.load(URLRequest(url:url))
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {
-        context.coordinator.updateInsets(web,top:topInset,bottom:bottomInset)
+        web.backgroundColor = background
+        web.scrollView.backgroundColor = background
+        web.underPageBackgroundColor = background
         if let route=pushRoute {context.coordinator.navigate(web,for:route)}
     }
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        coordinator.unwatch()
         web.configuration.userContentController.removeScriptMessageHandler(forName:"dezgrePanelColor")
         web.navigationDelegate=nil
         web.uiDelegate=nil
@@ -472,40 +498,46 @@ private struct Panel: UIViewRepresentable {
         let initialHost: String
         let onError: (String) -> Void
         let onLogin: () -> Void
-        let onColor:(UIColor)->Void
-        private var safeTop:CGFloat=0
-        private var safeBottom:CGFloat=0
-        func updateInsets(_ web:WKWebView,top:CGFloat,bottom:CGFloat) {
-            safeTop=top; safeBottom=bottom
-            injectInsets(web)
+        let onLogout: () -> Void
+        let onSwitch: (Int64) -> Void
+        let onReady: () -> Void
+        let onTheme: (String, String?) -> Void
+        private var urlWatch: NSKeyValueObservation?
+        private var askedLogin = false
+        init(initialHost:String, onError:@escaping (String)->Void, onLogin:@escaping ()->Void, onLogout:@escaping ()->Void,
+             onSwitch:@escaping (Int64)->Void, onReady:@escaping ()->Void, onTheme:@escaping (String,String?)->Void) {
+            self.initialHost=initialHost; self.onError=onError; self.onLogin=onLogin; self.onLogout=onLogout
+            self.onSwitch=onSwitch; self.onReady=onReady; self.onTheme=onTheme
         }
-        private func injectInsets(_ web:WKWebView) {
-            let js="document.documentElement?.style.setProperty('--dz-native-top','" + String(Double(safeTop)) + "px');document.documentElement?.style.setProperty('--dz-native-bottom','" + String(Double(safeBottom)) + "px');"
-            web.evaluateJavaScript(js,completionHandler:nil)
+        /// Los cambios de página dentro de la web no recargan: se siguen por la dirección.
+        func watch(_ web: WKWebView) {
+            urlWatch = web.observe(\.url, options:[.new]) { [weak self] web, _ in
+                DispatchQueue.main.async { self?.moved(web) }
+            }
         }
-        init(initialHost:String, onError:@escaping (String)->Void, onLogin:@escaping ()->Void,onColor:@escaping (UIColor)->Void) {
-            self.initialHost=initialHost; self.onError=onError; self.onLogin=onLogin; self.onColor=onColor
+        func unwatch() { urlWatch?.invalidate(); urlWatch = nil }
+        private func moved(_ web: WKWebView) {
+            guard let url=web.url, allowed(url) else { return }
+            let path = url.path.lowercased()
+            if path == "/panel/login" || path.hasSuffix("/panel/login") || path == "/admin/login" {
+                if !askedLogin { askedLogin = true; onLogin() }
+            } else if !path.hasSuffix("/panel/access") {
+                let ready = onReady
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.45) { ready() }
+            }
         }
         func userContentController(_ userContentController:WKUserContentController,didReceive message:WKScriptMessage) {
             guard message.name == "dezgrePanelColor", message.frameInfo.isMainFrame,
-                let url=message.frameInfo.request.url, allowed(url), let value=message.body as? String,
-                value.hasPrefix("rgb") else { return }
-            let numbers=value.split(whereSeparator:{ !$0.isNumber && $0 != "." }).compactMap{Double($0)}
-            guard numbers.count >= 3, numbers.prefix(3).allSatisfy({ $0 >= 0 && $0 <= 255 }),
-                numbers.count == 3 || (numbers.count == 4 && numbers[3] >= 0.5) else { return }
-            let color=UIColor(red:CGFloat(numbers[0]/255),green:CGFloat(numbers[1]/255),blue:CGFloat(numbers[2]/255),alpha:1)
-            onColor(color)
+                let url=message.frameInfo.request.url, allowed(url),
+                let body=message.body as? [String:Any], let mode=body["mode"] as? String else { return }
+            onTheme(mode, body["color"] as? String)
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let url=webView.url,allowed(url) else{return}
             loaded=true
             currentWebView=webView
-            injectInsets(webView)
             if let route=pendingRoute {pendingRoute=nil;navigate(webView,for:route)}
-            let path = url.path.lowercased()
-            if path == "/panel/login" || path.hasSuffix("/panel/login") || path == "/admin/login" {
-                onLogin()
-            }
+            moved(webView)
         }
         private func allowed(_ url:URL) -> Bool {
             guard url.scheme == "https", let host=url.host?.lowercased() else { return false }
@@ -514,6 +546,16 @@ private struct Panel: UIViewRepresentable {
         func webView(_ webView:WKWebView, decidePolicyFor action:WKNavigationAction, decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
             guard let url=action.request.url else { decisionHandler(.cancel); return }
             if action.targetFrame?.isMainFrame == false {decisionHandler(.allow);return}
+            if url.scheme?.lowercased() == "dezgre", let current=webView.url, allowed(current) {
+                let host=url.host?.lowercased() ?? ""
+                if host == "session", url.path == "/logout" { decisionHandler(.cancel); onLogout(); return }
+                if host == "store", url.path == "/switch" {
+                    decisionHandler(.cancel)
+                    let items=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems
+                    if let value=items?.first(where:{$0.name == "id"})?.value, let id=Int64(value) { onSwitch(id) }
+                    return
+                }
+            }
             if allowed(url){
                 decisionHandler(action.shouldPerformDownload ? .download : .allow)
             }else{
@@ -547,36 +589,222 @@ private struct Panel: UIViewRepresentable {
             return nil
         }
         func webView(_ webView:WKWebView, didFailProvisionalNavigation navigation:WKNavigation!, withError error:Error) {
-            if (error as NSError).code != NSURLErrorCancelled { onError("No se pudo cargar DEZGRE. Revisa tu conexión.") }
+            if (error as NSError).code != NSURLErrorCancelled { onReady(); onError("No se pudo cargar DEZGRE. Revisa tu conexión.") }
         }
         func webView(_ webView:WKWebView, didFail navigation:WKNavigation!, withError error:Error) {
-            if (error as NSError).code != NSURLErrorCancelled { onError("No se pudo cargar DEZGRE.") }
+            if (error as NSError).code != NSURLErrorCancelled { onReady(); onError("No se pudo cargar DEZGRE.") }
         }
     }
 }
-private let bg = Color(red:247/255,green:247/255,blue:247/255)
-private let ink = Color(red:48/255,green:55/255,blue:79/255)
-private let muted = Color(red:139/255,green:146/255,blue:162/255)
-private let fieldBorderColor = Color(red:225/255,green:228/255,blue:235/255)
-private let accent = Color(red:177/255,green:68/255,blue:178/255)
+/// Los mismos tonos blanco y negro de la app de Android.
+private enum Look {
+    static let lightPanel = UIColor(red:244/255,green:244/255,blue:245/255,alpha:1)
+    static let darkPanel = UIColor(red:11/255,green:11/255,blue:12/255,alpha:1)
+    static let ink = Color(red:11/255,green:11/255,blue:12/255)
+    static let field = Color(red:244/255,green:244/255,blue:245/255)
+    static let line = Color(red:228/255,green:228/255,blue:231/255)
+    static let muted = Color(red:113/255,green:113/255,blue:122/255)
+    static let faint = Color(red:161/255,green:161/255,blue:170/255)
+    static let danger = Color(red:180/255,green:35/255,blue:24/255)
+    static func color(_ hex: String) -> UIColor? {
+        let text = hex.trimmingCharacters(in:.whitespaces)
+        guard text.count == 7, text.hasPrefix("#"), let value = UInt32(text.dropFirst(), radix:16) else { return nil }
+        return UIColor(red:CGFloat((value >> 16) & 255)/255, green:CGFloat((value >> 8) & 255)/255, blue:CGFloat(value & 255)/255, alpha:1)
+    }
+    static func isDark(_ color: UIColor) -> Bool {
+        var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
+        guard color.getRed(&r,green:&g,blue:&b,alpha:&a) else { return false }
+        return 0.299*r+0.587*g+0.114*b < 0.62
+    }
+}
+
+private struct PrimaryButton: View {
+    let title: String
+    let action: () -> Void
+    var body: some View {
+        Button(action:action) {
+            Text(title).font(.system(size:16,weight:.bold)).foregroundColor(.white)
+                .frame(maxWidth:.infinity).frame(height:54).background(Look.ink,in:RoundedRectangle(cornerRadius:16))
+        }.buttonStyle(.plain)
+    }
+}
+
+private struct FieldBox<Content: View>: View {
+    let icon: String
+    let focused: Bool
+    @ViewBuilder var content: Content
+    var body: some View {
+        HStack(spacing:10) {
+            Image(systemName:icon).font(.system(size:17)).foregroundColor(Look.muted).frame(width:22)
+            content.font(.system(size:16)).foregroundColor(Look.ink)
+        }
+        .padding(.leading,15).padding(.trailing,6).frame(height:56)
+        .background(focused ? Color.white : Look.field,in:RoundedRectangle(cornerRadius:16))
+        .overlay(RoundedRectangle(cornerRadius:16).stroke(focused ? Look.ink : Color.clear,lineWidth:1.5))
+    }
+}
+
+/// Cabecera negra y hoja blanca, como el inicio de la app de Android.
+private struct LoginView: View {
+    @ObservedObject var model: Model
+    @State private var byCode = false
+    @State private var code = ""
+    @State private var passwordVisible = false
+    @State private var forgotOpen = false
+    @State private var forgotEmail = ""
+    @State private var appeared = false
+    @FocusState private var focus: String?
+
+    init(model: Model) { _model = ObservedObject(wrappedValue:model) }
+
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollView(showsIndicators:false) {
+                VStack(spacing:0) {
+                    hero
+                    VStack(spacing:0) {
+                        tabs.padding(.bottom,18)
+                        if byCode { codePanel } else { mailPanel }
+                        if model.busy { ProgressView().tint(Look.ink).padding(.top,16) }
+                        Spacer(minLength:22)
+                        Text("Versión " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""))
+                            .font(.system(size:12)).foregroundColor(Look.muted)
+                    }
+                    .padding(.horizontal,22).padding(.vertical,20)
+                    .frame(maxWidth:480).frame(maxWidth:.infinity, maxHeight:.infinity, alignment:.top)
+                    .background(Color.white)
+                    .clipShape(UnevenTop())
+                    .offset(y:appeared ? 0 : 70).opacity(appeared ? 1 : 0)
+                }
+                .frame(minHeight:geometry.size.height)
+                .disabled(model.busy)
+            }
+        }
+        .background(VStack(spacing:0) { Look.ink; Color.white }.ignoresSafeArea())
+        .onAppear { withAnimation(.spring(response:0.55,dampingFraction:0.82)) { appeared = true } }
+        .alert("Recupera tu contraseña",isPresented:$forgotOpen) {
+            TextField("Correo electrónico",text:$forgotEmail).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Enviar enlace") { Task { await model.forgotPassword(forgotEmail) } }
+            Button("Cancelar",role:.cancel) {}
+        } message: { Text("Te enviaremos un enlace a tu correo para crear una contraseña nueva.") }
+        .alert("DEZGRE",isPresented:Binding(get:{model.notice != nil},set:{if !$0 {model.notice=nil}})) {
+            Button("Listo",role:.cancel) {model.notice=nil}
+        } message: { Text(model.notice ?? "") }
+    }
+    private var hero: some View {
+        VStack(spacing:0) {
+            Image("BrandMono").resizable().scaledToFit().frame(width:74,height:74).accessibilityLabel("DEZGRE")
+                .scaleEffect(appeared ? 1 : 0.55).padding(.bottom,16)
+            Text("DEZGRE").font(.system(size:12,weight:.bold)).tracking(4).foregroundColor(Look.faint).padding(.bottom,10)
+            Text("Accede a tu operación").font(.system(size:25,weight:.bold)).foregroundColor(.white).padding(.bottom,7)
+            Text("Tus ventas, pedidos y mensajes en el celular").font(.system(size:13)).foregroundColor(Look.faint)
+        }
+        .multilineTextAlignment(.center).padding(.horizontal,24).padding(.top,36).padding(.bottom,30).frame(maxWidth:.infinity)
+    }
+    private var tabs: some View {
+        HStack(spacing:0) {
+            ForEach([false,true],id:\.self) { option in
+                Button { withAnimation(.easeOut(duration:0.22)) { byCode = option; model.message = "" } } label: {
+                    Text(option ? "Con código" : "Correo").font(.system(size:14,weight:.bold))
+                        .foregroundColor(byCode == option ? .white : Look.muted)
+                        .frame(maxWidth:.infinity).frame(height:40)
+                        .background(byCode == option ? Look.ink : Color.clear,in:RoundedRectangle(cornerRadius:12))
+                }.buttonStyle(.plain)
+            }
+        }.padding(4).background(Look.field,in:RoundedRectangle(cornerRadius:15))
+    }
+    private var errorText: some View {
+        Group { if !model.message.isEmpty { Text(model.message).font(.system(size:13)).foregroundColor(Look.danger).multilineTextAlignment(.center).padding(.bottom,10) } }
+    }
+    private var mailPanel: some View {
+        VStack(spacing:0) {
+            FieldBox(icon:"envelope",focused:focus == "email") {
+                TextField("Correo electrónico",text:$model.email).keyboardType(.emailAddress).textContentType(.username)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().focused($focus,equals:"email")
+                    .submitLabel(.next).onSubmit { focus = "password" }
+            }
+            FieldBox(icon:"lock",focused:focus == "password") {
+                HStack(spacing:0) {
+                    Group {
+                        if passwordVisible { TextField("Contraseña",text:$model.password).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                        else { SecureField("Contraseña",text:$model.password).textContentType(.password) }
+                    }.focused($focus,equals:"password").submitLabel(.go).onSubmit { Task { await model.login() } }
+                    Button { passwordVisible.toggle() } label: {
+                        Image(systemName:passwordVisible ? "eye.slash" : "eye").foregroundColor(Look.muted).frame(width:48,height:52)
+                    }.accessibilityLabel(passwordVisible ? "Ocultar contraseña" : "Mostrar contraseña")
+                }
+            }.padding(.top,12)
+            HStack {
+                Spacer()
+                Button("¿Olvidaste tu contraseña?") { forgotEmail = model.email; forgotOpen = true }
+                    .font(.system(size:13,weight:.bold)).foregroundColor(Look.ink).padding(.vertical,14)
+            }
+            errorText
+            PrimaryButton(title:model.busy ? "Entrando…" : "Entrar") { focus = nil; Task { await model.login() } }
+        }
+    }
+    private var codePanel: some View {
+        VStack(spacing:0) {
+            Text("En la computadora entra a DEZGRE, abre Mi cuenta, Sesiones, y toca «Código para la app».")
+                .font(.system(size:13)).foregroundColor(Look.muted).multilineTextAlignment(.center).padding(.bottom,16)
+            TextField("XXXX-XXXX",text:$code)
+                .font(.system(size:27,weight:.bold,design:.monospaced)).multilineTextAlignment(.center).foregroundColor(Look.ink)
+                .textInputAutocapitalization(.characters).autocorrectionDisabled().keyboardType(.asciiCapable)
+                .focused($focus,equals:"code").frame(height:68)
+                .background(focus == "code" ? Color.white : Look.field,in:RoundedRectangle(cornerRadius:16))
+                .overlay(RoundedRectangle(cornerRadius:16).stroke(focus == "code" ? Look.ink : Color.clear,lineWidth:1.5))
+                .onChange(of:code) { value in
+                    let clean = String(value.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(8))
+                    let shown = clean.count > 4 ? String(clean.prefix(4)) + "-" + String(clean.dropFirst(4)) : clean
+                    if shown != value { code = shown }
+                }
+                .padding(.bottom,14)
+            errorText
+            PrimaryButton(title:model.busy ? "Entrando…" : "Entrar con código") { focus = nil; Task { await model.loginWithCode(code) } }
+        }
+    }
+}
+
+private struct UnevenTop: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(UIBezierPath(roundedRect:rect,byRoundingCorners:[.topLeft,.topRight],cornerRadii:CGSize(width:30,height:30)).cgPath)
+    }
+}
+
+private struct Loading: View {
+    let color: Color
+    let dark: Bool
+    var body: some View {
+        ZStack {
+            color.ignoresSafeArea()
+            VStack(spacing:20) {
+                Image("Brand").resizable().scaledToFit().frame(width:78,height:78).clipShape(RoundedRectangle(cornerRadius:18))
+                ProgressView().tint(dark ? .white : Look.ink)
+            }
+        }
+    }
+}
 
 private struct Root: View {
     @StateObject private var model = Model()
-    @State private var passwordVisible = false
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         Group {
             if let url=model.panelURL {
                 ZStack(alignment:.bottom) {
-                    GeometryReader { geometry in
-                        Panel(url:url,dataStore:model.webData,onError:{ model.message=$0 },onLogin:{ model.webLoginReached() },onColor:{ color in
-                            var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
-                            if color.getRed(&r,green:&g,blue:&b,alpha:&a) {
-                                model.panelDark = (0.299*r+0.587*g+0.114*b) < 0.5
+                    model.panelColor.ignoresSafeArea()
+                    // La web queda entre la barra de estado y la barra de inicio, igual que en Android.
+                    Panel(url:url,dataStore:model.webData,background:UIColor(model.panelColor),
+                          onError:{ model.message=$0 },onLogin:{ model.sessionExpired() },onLogout:{ Task { await model.logout() } },
+                          onSwitch:{ id in Task { await model.switchStore(id) } },onReady:{ model.panelReady = true },
+                          onTheme:{ mode,hex in model.applyTheme(mode,hex) },pushRoute:model.pushRoute)
+                        .id(url)
+                    if !model.panelReady {
+                        Loading(color:model.panelColor,dark:model.panelDark).transition(.opacity)
+                            .task(id:url) {
+                                try? await Task.sleep(nanoseconds:12_000_000_000)
+                                if !Task.isCancelled { model.panelReady = true }
                             }
-                            model.panelColor=Color(uiColor:color)
-                        },topInset:0,bottomInset:geometry.safeAreaInsets.bottom,pushRoute:model.pushRoute)
-                        .id(url).ignoresSafeArea(.container,edges:.bottom)
                     }
                     if !model.message.isEmpty {
                         VStack(spacing:8) {
@@ -585,30 +813,30 @@ private struct Root: View {
                         }.padding().background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)).padding()
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                    .background(model.panelColor.ignoresSafeArea())
+                    .animation(.easeOut(duration:0.2),value:model.panelReady)
                     .preferredColorScheme(model.panelDark ? .dark : .light)
-            } else {
+            } else if !model.stores.isEmpty {
                 ScrollView {
-                    VStack(spacing:0) {
-                        if !model.stores.isEmpty {
-                            selection
-                        } else if model.hasSession {
-                            Image("Brand").resizable().scaledToFit().frame(width:86,height:86)
-                            Text("Abriendo tu espacio…").font(.system(size:22,weight:.bold)).foregroundColor(ink).padding(.top,18)
-                            if !model.busy {
-                                Button("Reintentar") { Task { await model.retry() } }.padding()
-                                Button("Cerrar sesión",role:.destructive) { Task { await model.logout() } }
-                            }
-                            errorText
-                        } else {
-                            login
+                    selection.padding(.horizontal,22).padding(.vertical,34).frame(maxWidth:480).frame(maxWidth:.infinity).disabled(model.busy)
+                }.background(Color.white.ignoresSafeArea()).preferredColorScheme(.light)
+            } else if model.hasSession {
+                ZStack {
+                    model.panelColor.ignoresSafeArea()
+                    VStack(spacing:14) {
+                        Image("Brand").resizable().scaledToFit().frame(width:78,height:78).clipShape(RoundedRectangle(cornerRadius:18))
+                        Text("Abriendo tu espacio…").font(.system(size:19,weight:.bold))
+                        if model.busy { ProgressView() }
+                        else {
+                            if !model.message.isEmpty { Text(model.message).font(.system(size:13)).foregroundColor(Look.danger).multilineTextAlignment(.center) }
+                            Button("Reintentar") { Task { await model.retry() } }.font(.system(size:15,weight:.bold))
+                            Button("Cerrar sesión",role:.destructive) { Task { await model.logout() } }
                         }
-                        if model.busy { ProgressView().padding(.top,16) }
-                    }.padding(.horizontal,24).padding(.top,model.stores.isEmpty ? 54 : 34)
-                    .padding(.bottom,34).frame(maxWidth:480).frame(maxWidth:.infinity).disabled(model.busy)
-                }.background(bg.ignoresSafeArea()).preferredColorScheme(.light)
+                    }.padding(24).foregroundColor(model.panelDark ? .white : Look.ink)
+                }.preferredColorScheme(model.panelDark ? .dark : .light)
+            } else {
+                LoginView(model:model).preferredColorScheme(.light)
             }
-        }.tint(accent).task {
+        }.tint(Look.ink).task {
             await model.start()
             if let pending=PushDelegate.pendingRoute {model.accept(pending)}
         }
@@ -632,40 +860,18 @@ private struct Root: View {
             Text(model.pushIssue ?? "")
         }
     }
-    private var errorText: some View {
-        Group { if !model.message.isEmpty { Text(model.message).font(.system(size:13)).foregroundColor(.red).multilineTextAlignment(.center).padding(.bottom,10) } }
-    }
-    private var login: some View {
-        VStack(spacing:0) {
-            Image("Brand").resizable().scaledToFit().frame(width:86,height:86).accessibilityLabel("DEZGRE").padding(.bottom,18)
-            Text("DEZGRE MOBILE").font(.system(size:14,weight:.bold)).tracking(1.68).foregroundColor(ink)
-            Text("Accede a tu operación").font(.system(size:25,weight:.bold)).foregroundColor(ink).padding(.top,9).padding(.bottom,34)
-            TextField("Correo electrónico",text:$model.email).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .font(.system(size:16)).foregroundColor(ink).padding(.horizontal,16).frame(height:58).background(Color.white,in:RoundedRectangle(cornerRadius:13)).overlay(RoundedRectangle(cornerRadius:13).stroke(fieldBorderColor,lineWidth:1))
-            HStack(spacing:0) {
-                Group {
-                    if passwordVisible { TextField("Contraseña",text:$model.password).textInputAutocapitalization(.never).autocorrectionDisabled() }
-                    else { SecureField("Contraseña",text:$model.password).textContentType(.password) }
-                }.font(.system(size:16)).foregroundColor(ink).padding(.leading,16)
-                Button(passwordVisible ? "Ocultar" : "Mostrar") { passwordVisible.toggle() }.font(.system(size:12,weight:.bold)).foregroundColor(accent).frame(width:78,height:58)
-            }.frame(height:58).background(Color.white,in:RoundedRectangle(cornerRadius:13)).overlay(RoundedRectangle(cornerRadius:13).stroke(fieldBorderColor,lineWidth:1)).padding(.top,12)
-            errorText.padding(.top,14)
-            Button { Task { await model.login() } } label: {
-                Text(model.busy ? "Entrando…" : "Entrar").font(.system(size:16,weight:.bold)).foregroundColor(.white).frame(maxWidth:.infinity).frame(height:56).background(accent,in:RoundedRectangle(cornerRadius:13))
-            }.buttonStyle(.plain)
-        }
-    }
     private var selection: some View {
         VStack(alignment:.leading,spacing:0) {
-            Text("DEZGRE · TIENDAS").font(.system(size:12,weight:.bold)).tracking(1).foregroundColor(accent).padding(.bottom,8)
-            Text("Selecciona tu tienda").font(.system(size:29,weight:.bold)).foregroundColor(ink).padding(.bottom,7)
-            Text("Tu usuario tiene acceso a varias tiendas. Elige con cuál quieres trabajar en esta sesión.").font(.system(size:14)).foregroundColor(muted).padding(.bottom,22)
+            Text("DEZGRE · TIENDAS").font(.system(size:12,weight:.bold)).tracking(2).foregroundColor(Look.muted).padding(.bottom,8)
+            Text("Selecciona tu tienda").font(.system(size:29,weight:.bold)).foregroundColor(Look.ink).padding(.bottom,7)
+            Text("Tu usuario tiene acceso a varias tiendas. Elige con cuál quieres trabajar.").font(.system(size:14)).foregroundColor(Look.muted).padding(.bottom,22)
             ForEach(model.stores) { store in
                 Button { Task { await model.select(store) } } label: {
                     StoreCard(store:store)
                 }.buttonStyle(.plain).padding(.bottom,12)
             }
-            errorText
+            if !model.message.isEmpty { Text(model.message).font(.system(size:13)).foregroundColor(Look.danger).padding(.bottom,10) }
+            if model.busy { ProgressView().padding(.bottom,10) }
             Button("Volver",action:model.backToLogin).font(.system(size:14,weight:.semibold)).padding(.top,8)
         }
     }
@@ -674,33 +880,19 @@ private struct Root: View {
 private struct StoreCard: View {
     let store: Store
     var body: some View {
-        VStack(alignment:.leading, spacing:10) {
-            HStack(spacing:12) {
-                avatar
-                identity
-                Spacer()
-                Image(systemName:"chevron.right").foregroundColor(muted)
+        HStack(spacing:12) {
+            Text(String(store.name.prefix(1)).uppercased())
+                .font(.system(size:18,weight:.bold)).foregroundColor(.white)
+                .frame(width:46,height:46).background(Look.ink,in:RoundedRectangle(cornerRadius:14))
+            VStack(alignment:.leading,spacing:3) {
+                Text(store.name).font(.system(size:17,weight:.bold)).foregroundColor(Look.ink)
+                Text(store.domain.isEmpty ? store.role : store.role + " · " + store.domain).font(.system(size:12)).foregroundColor(Look.muted)
             }
-            if !store.domain.isEmpty {
-                Text(store.domain).font(.system(size:12)).foregroundColor(muted)
-            }
+            Spacer()
+            Image(systemName:"chevron.right").foregroundColor(Look.faint)
         }
         .padding(14)
-        .background(Color.white, in:RoundedRectangle(cornerRadius:14))
-        .overlay { RoundedRectangle(cornerRadius:14).stroke(fieldBorderColor,lineWidth:1) }
-    }
-    private var avatar: some View {
-        Text(String(store.name.prefix(1)).uppercased())
-            .font(.system(size:18,weight:.bold))
-            .foregroundColor(.white)
-            .frame(width:44,height:44)
-            .background(accent,in:RoundedRectangle(cornerRadius:10))
-    }
-    private var identity: some View {
-        VStack(alignment:.leading,spacing:3) {
-            Text(store.name).font(.system(size:18,weight:.bold)).foregroundColor(ink)
-            Text(store.role).font(.system(size:12,weight:.bold)).foregroundColor(accent)
-        }
+        .background(Look.field, in:RoundedRectangle(cornerRadius:18))
     }
 }
 
