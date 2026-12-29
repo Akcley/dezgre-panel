@@ -22,11 +22,16 @@ for name,light,dark in [("AppIconClaro","claro","claro"),("AppIconOscuro","oscur
     (d/"Contents.json").write_text(json.dumps({"images":[base,night],"info":{"author":"xcode","version":1}}))
     (d/"icon.png").write_bytes(pathlib.Path("ios/icons/%s.png"%light).read_bytes())
     (d/"dark.png").write_bytes(pathlib.Path("ios/icons/%s.png"%dark).read_bytes())
+# El original como opción aparte, igual que el ícono principal.
+d=root/"AppIconOriginal.appiconset"
+d.mkdir(exist_ok=True)
+(d/"Contents.json").write_text(json.dumps({"images":[base],"info":{"author":"xcode","version":1}}))
 PY
 # Los PNG salen de los vectores de Android y van guardados: así la Mac no tiene que compilar librsvg.
 cp ios/icons/app.png ios/Assets.xcassets/AppIcon.appiconset/icon.png
 sips -s format jpeg ios/Assets.xcassets/AppIcon.appiconset/icon.png --out ios/icon-opaque.jpg >/dev/null
 sips -s format png ios/icon-opaque.jpg --out ios/Assets.xcassets/AppIcon.appiconset/icon.png >/dev/null
+cp ios/Assets.xcassets/AppIcon.appiconset/icon.png ios/Assets.xcassets/AppIconOriginal.appiconset/icon.png
 cp ios/Assets.xcassets/AppIcon.appiconset/icon.png ios/Assets.xcassets/Brand.imageset/icon.png
 cp ios/icons/mono.png ios/Assets.xcassets/BrandMono.imageset/icon.png
 (cd ios && xcodegen generate)

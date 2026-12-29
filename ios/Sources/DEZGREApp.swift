@@ -289,7 +289,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.47"
+                "deviceId":deviceId, "appVersion":"0.1.48"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -347,7 +347,9 @@ private struct Store: Identifiable {
 
 /// Ícono de la pantalla de inicio. «auto» tiene versión clara y oscura y sigue los íconos del iPhone (iOS 18).
 @MainActor private enum AppIcon {
-    private static let assets = ["claro":"AppIconClaro", "oscuro":"AppIconOscuro", "auto":"AppIconAuto"]
+    /// «original» también tiene su propio ícono: en iOS 26, volver al principal con nil a veces no
+    /// actualiza la pantalla de inicio y el iPhone se queda con el anterior.
+    private static let assets = ["original":"AppIconOriginal", "claro":"AppIconClaro", "oscuro":"AppIconOscuro", "auto":"AppIconAuto"]
     static var options: String {
         guard UIApplication.shared.supportsAlternateIcons else { return "" }
         if #available(iOS 18.0, *) { return "auto,original,claro,oscuro" }
@@ -357,8 +359,8 @@ private struct Store: Identifiable {
     /// Lo que la página lee para marcar el ícono puesto.
     static var script: String { "window.__dezgreAppIcons='\(options)';window.__dezgreAppIcon='\(current)';" }
     static func choose(_ choice: String, done: @escaping @MainActor () -> Void) {
-        guard choice == "original" || assets[choice] != nil, choice != current else { return }
-        UIApplication.shared.setAlternateIconName(assets[choice]) { _ in
+        guard let asset = assets[choice], asset != UIApplication.shared.alternateIconName else { return }
+        UIApplication.shared.setAlternateIconName(asset) { _ in
             Task { @MainActor in done() }
         }
     }
