@@ -87,8 +87,10 @@ private struct Store: Identifiable {
     @Published var stores: [Store] = []
     @Published var panelURL: URL?
     @Published var hasSession = false
-    @Published var panelColor = Color(uiColor: UserDefaults.standard.bool(forKey:"panel_dark") ? Look.darkPanel : Look.lightPanel)
-    @Published var panelDark = UserDefaults.standard.bool(forKey:"panel_dark")
+    @Published var panelColor = Color(uiColor: Look.startDark ? Look.darkPanel : Look.lightPanel)
+    @Published var panelDark = Look.startDark
+    /// "light", "dark" o "system": se elige en el panel y se queda en este iPhone.
+    @Published var themeChoice = UserDefaults.standard.string(forKey:"theme_choice") ?? ""
     /// Falso mientras se abre el panel: la pantalla de carga tapa "Abriendo tu tienda…".
     @Published var panelReady = false
     @Published var notice: String?
@@ -219,6 +221,11 @@ private struct Store: Identifiable {
         lastReopen = Date()
         Task { if again { await self.logout() } else { await self.retry() } }
     }
+    func chooseTheme(_ choice: String) {
+        guard ["light","dark","system"].contains(choice) else { return }
+        UserDefaults.standard.set(choice, forKey:"theme_choice")
+        themeChoice = choice
+    }
     func applyTheme(_ mode: String, _ hex: String?) {
         guard mode == "dark" || mode == "light" else { return }
         let dark = mode == "dark"
@@ -282,7 +289,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.45"
+                "deviceId":deviceId, "appVersion":"0.1.46"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -348,9 +355,16 @@ private struct Panel: UIViewRepresentable {
     let onSwitch: (Int64) -> Void
     let onReady: () -> Void
     let onTheme: (String, String?) -> Void
+    let onChoice: (String) -> Void
+    let systemDark: Bool
+    let themeChoice: String
     let pushRoute: DEZGRENotificationRoute?
+    /// Lo que la página necesita para "Sistema": el tema real del iPhone y lo elegido aquí.
+    private var themeState: String {
+        "window.__dezgreSystemDark=\(systemDark);window.__dezgreThemeChoice='\(["light","dark","system"].contains(themeChoice) ? themeChoice : "")';"
+    }
     func makeCoordinator() -> Coordinator {
-        Coordinator(initialHost:url.host ?? "", onError:onError, onLogin:onLogin, onLogout:onLogout, onSwitch:onSwitch, onReady:onReady, onTheme:onTheme)
+        Coordinator(initialHost:url.host ?? "", onError:onError, onLogin:onLogin, onLogout:onLogout, onSwitch:onSwitch, onReady:onReady, onTheme:onTheme, onChoice:onChoice)
     }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -360,12 +374,15 @@ private struct Panel: UIViewRepresentable {
         config.allowsAirPlayForMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
         // DEZGRE-APP/2: el panel sirve el diseño de app. DEZGRE-NATIVE: cambia de tienda y sale por su cuenta.
-        config.applicationNameForUserAgent = "DEZGRE-Mobile/iOS DEZGRE-APP/2 DEZGRE-NATIVE/3"
+        config.applicationNameForUserAgent = "DEZGRE-Mobile/iOS DEZGRE-APP/2 DEZGRE-NATIVE/4"
         config.userContentController.add(context.coordinator,name:"dezgrePanelColor")
         let themeBridge = """
         window.DEZGRENativeTheme = {
           onThemeChanged: function (mode) { window.webkit.messageHandlers.dezgrePanelColor.postMessage({ mode: String(mode) }); },
-          onColor: function (mode, color) { window.webkit.messageHandlers.dezgrePanelColor.postMessage({ mode: String(mode), color: String(color) }); }
+          onColor: function (mode, color) { window.webkit.messageHandlers.dezgrePanelColor.postMessage({ mode: String(mode), color: String(color) }); },
+          systemDark: function () { return window.__dezgreSystemDark === true; },
+          preference: function () { return window.__dezgreThemeChoice || ''; },
+          onPreference: function (choice) { window.__dezgreThemeChoice = String(choice); window.webkit.messageHandlers.dezgrePanelColor.postMessage({ choice: String(choice) }); }
         };
         """
         // Con la escala fija, el iPhone no hace zoom al abrir el teclado en un campo de texto.
@@ -377,6 +394,7 @@ private struct Panel: UIViewRepresentable {
           new MutationObserver(fix).observe(document.documentElement, { childList: true, subtree: true });
         })();
         """
+        config.userContentController.addUserScript(WKUserScript(source:themeState,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.addUserScript(WKUserScript(source:themeBridge,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.addUserScript(WKUserScript(source:fixedScale,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
         let web = WKWebView(frame:.zero, configuration:config)
@@ -390,11 +408,16 @@ private struct Panel: UIViewRepresentable {
         web.underPageBackgroundColor = background
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.customUserAgent = nil
+        context.coordinator.themeState = themeState
         context.coordinator.watch(web)
         web.load(URLRequest(url:url))
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {
+        if context.coordinator.themeState != themeState {
+            context.coordinator.themeState = themeState
+            web.evaluateJavaScript(themeState + "window.dispatchEvent(new Event('dezgre:system-theme'));")
+        }
         web.backgroundColor = background
         web.scrollView.backgroundColor = background
         web.underPageBackgroundColor = background
@@ -412,6 +435,7 @@ private struct Panel: UIViewRepresentable {
         private var loaded=false
         private var pendingRoute:DEZGRENotificationRoute?
         private var lastRouteId=""
+        var themeState=""
         private weak var currentWebView:WKWebView?
         private func presenter(_ web:WKWebView)->UIViewController? {
             var controller=web.window?.rootViewController
@@ -529,13 +553,17 @@ private struct Panel: UIViewRepresentable {
         func userContentController(_ userContentController:WKUserContentController,didReceive message:WKScriptMessage) {
             guard message.name == "dezgrePanelColor", message.frameInfo.isMainFrame,
                 let url=message.frameInfo.request.url, allowed(url),
-                let body=message.body as? [String:Any], let mode=body["mode"] as? String else { return }
+                let body=message.body as? [String:Any] else { return }
+            if let choice=body["choice"] as? String { onChoice(choice); return }
+            guard let mode=body["mode"] as? String else { return }
             onTheme(mode, body["color"] as? String)
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let url=webView.url,allowed(url) else{return}
             loaded=true
             currentWebView=webView
+            // El guion inicial guarda el valor de cuando se creó la vista: se refresca en cada carga.
+            webView.evaluateJavaScript(themeState + "window.dispatchEvent(new Event('dezgre:system-theme'));")
             if let route=pendingRoute {pendingRoute=nil;navigate(webView,for:route)}
             moved(webView)
         }
@@ -600,6 +628,11 @@ private struct Panel: UIViewRepresentable {
 private enum Look {
     static let lightPanel = UIColor(red:244/255,green:244/255,blue:245/255,alpha:1)
     static let darkPanel = UIColor(red:11/255,green:11/255,blue:12/255,alpha:1)
+    /// El tema del iPhone, sin contar lo que la app le imponga a su ventana.
+    @MainActor static var systemDark: Bool { UIScreen.main.traitCollection.userInterfaceStyle == .dark }
+    @MainActor static var startDark: Bool {
+        UserDefaults.standard.string(forKey:"theme_choice") == "system" ? systemDark : UserDefaults.standard.bool(forKey:"panel_dark")
+    }
     static let ink = Color(red:11/255,green:11/255,blue:12/255)
     static let field = Color(red:244/255,green:244/255,blue:245/255)
     static let line = Color(red:228/255,green:228/255,blue:231/255)
@@ -788,6 +821,7 @@ private struct Loading: View {
 private struct Root: View {
     @StateObject private var model = Model()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var systemDark = Look.systemDark
     var body: some View {
         Group {
             if let url=model.panelURL {
@@ -797,7 +831,8 @@ private struct Root: View {
                     Panel(url:url,dataStore:model.webData,background:UIColor(model.panelColor),
                           onError:{ model.message=$0 },onLogin:{ model.sessionExpired() },onLogout:{ Task { await model.logout() } },
                           onSwitch:{ id in Task { await model.switchStore(id) } },onReady:{ model.panelReady = true },
-                          onTheme:{ mode,hex in model.applyTheme(mode,hex) },pushRoute:model.pushRoute)
+                          onTheme:{ mode,hex in model.applyTheme(mode,hex) },onChoice:{ model.chooseTheme($0) },
+                          systemDark:systemDark,themeChoice:model.themeChoice,pushRoute:model.pushRoute)
                         .id(url)
                     if !model.panelReady {
                         Loading(color:model.panelColor,dark:model.panelDark).transition(.opacity)
@@ -845,6 +880,15 @@ private struct Root: View {
             while !Task.isCancelled {
                 await model.syncSounds()
                 try? await Task.sleep(nanoseconds:60_000_000_000)
+            }
+        }
+        .task(id:scenePhase) {
+            // El tema del iPhone puede cambiar con la app abierta (Centro de control o al anochecer).
+            guard scenePhase == .active else{return}
+            while !Task.isCancelled {
+                let now = Look.systemDark
+                if now != systemDark { systemDark = now }
+                try? await Task.sleep(nanoseconds:1_500_000_000)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for:PushDelegate.routeReceived)) {notification in
