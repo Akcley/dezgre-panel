@@ -167,15 +167,15 @@ final class DezgrePreloadView extends FrameLayout {
             int side = dp(16), right = width - side, inner = side + dp(18), innerRight = right - dp(18);
             int third = (innerRight - inner) / 3;
             Paint white = fill(dark ? Color.rgb(23, 23, 26) : Color.WHITE);
-            Paint darkCard = fill(dark ? Color.rgb(30, 30, 34) : Color.rgb(16, 16, 18));
-            Paint onDark = fill(Color.rgb(64, 64, 70));
+            Paint darkCard = white;
+            Paint onDark = basePaint;
             Paint pill = fill(dark ? Color.rgb(30, 30, 34) : Color.WHITE);
 
             // Cabecera: avatar, saludo, nombre y dos botones redondos.
             oval(canvas, side, dp(62), dp(44), white);
             block(canvas, side + dp(56), dp(70), dp(118), dp(9), basePaint);
             block(canvas, side + dp(56), dp(88), dp(92), dp(16), basePaint);
-            oval(canvas, right - dp(94), dp(62), dp(44), fill(dark ? Color.rgb(40, 40, 44) : Color.rgb(16, 16, 18)));
+            oval(canvas, right - dp(94), dp(62), dp(44), white);
             oval(canvas, right - dp(44), dp(62), dp(44), white);
 
             // Tarjeta oscura: ventas del día, meta y barra.
@@ -224,19 +224,13 @@ final class DezgrePreloadView extends FrameLayout {
                 }
             }
 
-            // Barra de abajo: cinco opciones, la primera seleccionada.
-            roundCard(canvas, dp(10), height - dp(72), width - dp(10), height - dp(12), dp(30), fill(Color.rgb(13, 13, 15)));
-            int navWidth = (width - dp(20)) / 5;
-            for (int item = 0; item < 5; item++) {
-                int center = dp(10) + navWidth * item + navWidth / 2;
-                if (item == 0) roundCard(canvas, center - dp(34), height - dp(64), center + dp(34), height - dp(20), dp(22), fill(Color.WHITE));
-                block(canvas, center - dp(12), height - dp(56), dp(24), dp(24), fill(item == 0 ? Color.rgb(13, 13, 15) : Color.rgb(70, 70, 76)));
-            }
+            // Barra de abajo, entera.
+            roundCard(canvas, dp(10), height - dp(72), width - dp(10), height - dp(12), dp(30),
+                    fill(dark ? Color.rgb(23, 23, 26) : Color.rgb(13, 13, 15)));
         }
 
         private JSONArray boxes;
         private double layoutWidth;
-        private final Paint boxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private void loadSaved() {
             try {
@@ -253,15 +247,19 @@ final class DezgrePreloadView extends FrameLayout {
         private boolean drawSaved(Canvas canvas) {
             if (boxes == null || layoutWidth < 200) return false;
             float scale = (float) (getWidth() / layoutWidth);
+            boolean dark = dark(getContext());
+            Paint card = fill(dark ? Color.rgb(23, 23, 26) : Color.WHITE);
+            Paint bar = fill(dark ? Color.rgb(23, 23, 26) : Color.rgb(13, 13, 15));
             for (int index = 0; index < boxes.length(); index++) {
                 JSONArray box = boxes.optJSONArray(index);
-                if (box == null || box.length() < 9) continue;
+                if (box == null || box.length() != 6) continue;
                 float left = box.optInt(0) * scale, top = box.optInt(1) * scale;
                 float right = left + box.optInt(2) * scale, bottom = top + box.optInt(3) * scale;
                 float radius = box.optInt(4) * scale;
-                boxPaint.setColor(Color.argb(box.optInt(8), box.optInt(5), box.optInt(6), box.optInt(7)));
-                canvas.drawRoundRect(left, top, right, bottom, radius, radius, boxPaint);
-                if (gradient != null && box.optInt(8) < 100) {
+                int kind = box.optInt(5);
+                canvas.drawRoundRect(left, top, right, bottom, radius, radius,
+                        kind == 1 ? card : kind == 2 ? bar : basePaint);
+                if (gradient != null && kind == 0) {
                     shimmerMatrix.setTranslate(shimmerProgress * getWidth() * 1.65f, 0f);
                     gradient.setLocalMatrix(shimmerMatrix);
                     canvas.drawRoundRect(left, top, right, bottom, radius, radius, shimmerPaint);
