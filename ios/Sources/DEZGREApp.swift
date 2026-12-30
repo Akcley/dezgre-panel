@@ -289,7 +289,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.49"
+                "deviceId":deviceId, "appVersion":"0.1.50"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -366,6 +366,72 @@ private struct Store: Identifiable {
     }
 }
 
+/// La web llega justo hasta el teclado y sube con él, como en WhatsApp. Antes iOS empujaba la página
+/// entera (desaparecían el encabezado y la caja de escribir) y recién después la app se achicaba.
+private final class PanelHost: UIView {
+    let web: WKWebView
+    private var lock: NSKeyValueObservation?
+    /// Mientras sube el teclado, la página no se mueve de donde estaba.
+    private var openingOffset: CGFloat?
+
+    init(web: WKWebView) {
+        self.web = web
+        super.init(frame: .zero)
+        web.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(web)
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: topAnchor),
+            web.leadingAnchor.constraint(equalTo: leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: trailingAnchor),
+            web.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+        ])
+        let center = NotificationCenter.default
+        // El tamaño ya lo ajusta la línea de arriba: WebKit no debe además desplazar la página.
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification,
+                     UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification] {
+            center.removeObserver(web, name: name, object: nil)
+        }
+        center.addObserver(self, selector: #selector(keyboardRising), name: UIResponder.keyboardWillShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardUp), name: UIResponder.keyboardDidShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardLeaving), name: UIResponder.keyboardWillHideNotification, object: nil)
+        // Con el teclado abierto tampoco se puede arrastrar la página fuera de la pantalla.
+        lock = web.scrollView.observe(\.contentOffset) { [weak self] scroll, _ in
+            MainActor.assumeIsolated { self?.hold(scroll) }
+        }
+        Self.hideFormBar(web)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:)") }
+
+    private func hold(_ scroll: UIScrollView) {
+        let limit = openingOffset ?? max(0, scroll.contentSize.height - scroll.bounds.height)
+        if scroll.contentOffset.y > limit + 0.5 { scroll.contentOffset.y = limit }
+    }
+
+    @objc private func keyboardRising() { openingOffset = max(0, web.scrollView.contentOffset.y) }
+    @objc private func keyboardLeaving() { openingOffset = nil }
+    @objc private func keyboardUp() {
+        guard openingOffset != nil else { return }
+        openingOffset = nil
+        // En una página larga, el campo que se está escribiendo queda a la vista.
+        web.evaluateJavaScript("document.activeElement&&document.activeElement!==document.body&&document.activeElement.scrollIntoView({block:'nearest'})")
+    }
+
+    /// Sin la barra «Done» sobre el teclado (WhatsApp tampoco la tiene). Se cierra tocando fuera del campo.
+    private static func hideFormBar(_ web: WKWebView) {
+        guard let content = web.scrollView.subviews.first(where: { String(describing: type(of: $0)).hasPrefix("WKContent") }) else { return }
+        let name = "DEZGREContentSinBarra"
+        var subclass: AnyClass? = NSClassFromString(name)
+        if subclass == nil, let base: AnyClass = object_getClass(content), let made = objc_allocateClassPair(base, name, 0) {
+            let none: @convention(block) (AnyObject) -> UIView? = { _ in nil }
+            class_addMethod(made, NSSelectorFromString("inputAccessoryView"), imp_implementationWithBlock(none), "@@:")
+            objc_registerClassPair(made)
+            subclass = made
+        }
+        if let subclass { object_setClass(content, subclass) }
+    }
+}
+
 private struct Panel: UIViewRepresentable {
     let url: URL
     let dataStore: WKWebsiteDataStore
@@ -387,7 +453,7 @@ private struct Panel: UIViewRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(initialHost:url.host ?? "", onError:onError, onLogin:onLogin, onLogout:onLogout, onSwitch:onSwitch, onReady:onReady, onTheme:onTheme, onChoice:onChoice)
     }
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> PanelHost {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = dataStore
         config.allowsInlineMediaPlayback = true
@@ -435,9 +501,10 @@ private struct Panel: UIViewRepresentable {
         context.coordinator.themeState = themeState
         context.coordinator.watch(web)
         web.load(URLRequest(url:url))
-        return web
+        return PanelHost(web:web)
     }
-    func updateUIView(_ web: WKWebView, context: Context) {
+    func updateUIView(_ host: PanelHost, context: Context) {
+        let web = host.web
         if context.coordinator.themeState != themeState {
             context.coordinator.themeState = themeState
             web.evaluateJavaScript(themeState + "window.dispatchEvent(new Event('dezgre:system-theme'));")
@@ -447,7 +514,8 @@ private struct Panel: UIViewRepresentable {
         web.underPageBackgroundColor = background
         if let route=pushRoute {context.coordinator.navigate(web,for:route)}
     }
-    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+    static func dismantleUIView(_ host: PanelHost, coordinator: Coordinator) {
+        let web = host.web
         coordinator.unwatch()
         web.configuration.userContentController.removeScriptMessageHandler(forName:"dezgrePanelColor")
         web.navigationDelegate=nil
@@ -879,6 +947,8 @@ private struct Root: View {
                         }.padding().background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)).padding()
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                // El hueco del teclado lo maneja PanelHost.
+                .ignoresSafeArea(.keyboard, edges: .bottom)
                     .animation(.easeOut(duration:0.2),value:model.panelReady)
                     .preferredColorScheme(model.panelDark ? .dark : .light)
             } else if !model.stores.isEmpty {
