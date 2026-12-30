@@ -10,6 +10,9 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -47,24 +50,58 @@ final class DezgrePreloadView extends FrameLayout {
         context.getSharedPreferences("dezgre_ui", Context.MODE_PRIVATE).edit().putBoolean("panel_dark", dark).apply();
     }
 
+    /** Primero logo y rueda; luego el esqueleto de la app. El reloj se comparte entre pantallas seguidas. */
+    private static final long LOGO_MS = 600L, MINIMUM_MS = 1100L, SAME_ENTRY_MS = 15000L;
+    private static long since, lastSeen;
+
+    /** Al volver del segundo plano la entrada empieza de nuevo. */
+    static void restart() { since = 0L; }
+
+    /** Lo que falta para que la entrada se alcance a ver. */
+    static long remaining() { return Math.max(0L, since + MINIMUM_MS - SystemClock.uptimeMillis()); }
+
     DezgrePreloadView(Context context) {
         super(context);
-        setBackgroundColor(dark(context) ? DARK_BG : LIGHT_BG);
+        boolean dark = dark(context);
+        setBackgroundColor(dark ? DARK_BG : LIGHT_BG);
         setClickable(true);
+        long now = SystemClock.uptimeMillis();
+        if (since == 0L || now - lastSeen > SAME_ENTRY_MS) since = now;
+        lastSeen = now;
 
-        ShimmerSkeleton skeleton = new ShimmerSkeleton(context);
+        final ShimmerSkeleton skeleton = new ShimmerSkeleton(context);
         addView(skeleton, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
+        final LinearLayout brand = new LinearLayout(context);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        brand.setGravity(Gravity.CENTER);
         ImageView logo = new ImageView(context);
         logo.setImageResource(R.drawable.ic_launcher);
         logo.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        LayoutParams logoParams = new LayoutParams(dp(76), dp(76));
-        logoParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        logoParams.topMargin = dp(86);
-        addView(logo, logoParams);
+        brand.addView(logo, new LinearLayout.LayoutParams(dp(78), dp(78)));
+        ProgressBar spinner = new ProgressBar(context);
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(dark ? Color.WHITE : Color.rgb(10, 10, 10)));
+        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(28), dp(28));
+        spinnerParams.topMargin = dp(20);
+        brand.addView(spinner, spinnerParams);
+        addView(brand, new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        long wait = since + LOGO_MS - now;
+        if (wait <= 0L) {
+            brand.setVisibility(GONE);
+            return;
+        }
+        skeleton.setAlpha(0f);
+        postDelayed(() -> {
+            brand.animate().alpha(0f).setDuration(160L).withEndAction(() -> brand.setVisibility(GONE)).start();
+            skeleton.animate().alpha(1f).setDuration(200L).start();
+        }, wait);
     }
 
     private int dp(int value) {
@@ -75,6 +112,7 @@ final class DezgrePreloadView extends FrameLayout {
         private final Paint basePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint shimmerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix shimmerMatrix = new Matrix();
+        private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private ValueAnimator animator;
         private float shimmerProgress = -1f;
         private LinearGradient gradient;
@@ -117,45 +155,54 @@ final class DezgrePreloadView extends FrameLayout {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            int width = getWidth();
-            int top = dp(196);
-            int side = dp(22);
-            int content = Math.max(0, width - side * 2);
-            float radius = dp(16);
+            boolean dark = dark(getContext());
+            int width = getWidth(), height = getHeight(), side = dp(16), right = width - side;
+            int half = (right - side - dp(10)) / 2;
+            cardPaint.setColor(dark ? Color.rgb(23, 23, 26) : Color.WHITE);
 
-            drawRounded(canvas, side, top, side + content, top + dp(24), dp(10));
-            top += dp(44);
-            drawCard(canvas, side, top, content, dp(122), radius);
-            top += dp(142);
-            drawCard(canvas, side, top, content, dp(96), radius);
-            top += dp(116);
-            drawCard(canvas, side, top, content, dp(96), radius);
+            oval(canvas, side, dp(14), dp(44));
+            oval(canvas, right - dp(44), dp(14), dp(44));
+            oval(canvas, right - dp(98), dp(14), dp(44));
+            block(canvas, side + dp(56), dp(20), dp(60), dp(10));
+            block(canvas, side + dp(56), dp(38), dp(104), dp(16));
 
-            if (gradient != null) {
-                float travel = width + width * 0.65f;
-                shimmerMatrix.setTranslate(shimmerProgress * travel, 0f);
-                gradient.setLocalMatrix(shimmerMatrix);
-                drawRoundedShimmer(canvas, side, dp(196), side + content, dp(220), dp(10));
-                drawCardShimmer(canvas, side, dp(240), content, dp(122), radius);
-                drawCardShimmer(canvas, side, dp(382), content, dp(96), radius);
-                drawCardShimmer(canvas, side, dp(498), content, dp(96), radius);
+            card(canvas, side, dp(74), right - side, dp(98));
+            block(canvas, side + dp(14), dp(90), dp(110), dp(11));
+            block(canvas, side + dp(14), dp(114), dp(190), dp(32));
+            for (int column = 0; column < 2; column++) {
+                int left = side + column * (half + dp(10));
+                card(canvas, left, dp(182), half, dp(80));
+                block(canvas, left + dp(14), dp(196), dp(64), dp(10));
+                block(canvas, left + dp(14), dp(218), dp(88), dp(26));
             }
+            card(canvas, side, dp(272), right - side, dp(150));
+            block(canvas, side + dp(14), dp(286), right - side - dp(28), dp(122));
+            for (int top = dp(432); top + dp(68) < height - dp(84); top += dp(78)) {
+                card(canvas, side, top, right - side, dp(68));
+                block(canvas, side + dp(12), top + dp(12), dp(44), dp(44));
+                block(canvas, side + dp(68), top + dp(20), dp(150), dp(11));
+                block(canvas, side + dp(68), top + dp(40), dp(96), dp(9));
+            }
+            cardPaint.setColor(Color.rgb(13, 13, 15));
+            canvas.drawRoundRect(dp(10), height - dp(72), width - dp(10), height - dp(10), dp(31), dp(31), cardPaint);
         }
 
-        private void drawCard(Canvas canvas, int left, int top, int width, int height, float radius) {
+        private void card(Canvas canvas, int left, int top, int width, int height) {
+            canvas.drawRoundRect(left, top, left + width, top + height, dp(20), dp(20), cardPaint);
+        }
+
+        private void oval(Canvas canvas, int left, int top, int size) {
+            canvas.drawOval(left, top, left + size, top + size, cardPaint);
+        }
+
+        private void block(Canvas canvas, int left, int top, int width, int height) {
+            float radius = Math.min(dp(12), height / 2f);
             canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, basePaint);
-        }
-
-        private void drawRounded(Canvas canvas, int left, int top, int right, int bottom, float radius) {
-            canvas.drawRoundRect(left, top, right, bottom, radius, radius, basePaint);
-        }
-
-        private void drawCardShimmer(Canvas canvas, int left, int top, int width, int height, float radius) {
-            canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, shimmerPaint);
-        }
-
-        private void drawRoundedShimmer(Canvas canvas, int left, int top, int right, int bottom, float radius) {
-            canvas.drawRoundRect(left, top, right, bottom, radius, radius, shimmerPaint);
+            if (gradient != null) {
+                shimmerMatrix.setTranslate(shimmerProgress * getWidth() * 1.65f, 0f);
+                gradient.setLocalMatrix(shimmerMatrix);
+                canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, shimmerPaint);
+            }
         }
 
         private int dp(int value) {
