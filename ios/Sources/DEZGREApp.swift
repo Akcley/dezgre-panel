@@ -933,7 +933,7 @@ private struct Loading: View {
             color.ignoresSafeArea()
             if skeleton {
                 if let saved = SavedLayout.last {
-                    SavedSkeleton(layout:saved).transition(.opacity)
+                    SavedSkeleton(layout:saved,dark:dark).transition(.opacity)
                 } else {
                     Skeleton(dark:dark).transition(.opacity)
                 }
@@ -968,6 +968,10 @@ private struct SavedLayout: Decodable {
 
 private struct SavedSkeleton: View {
     let layout: SavedLayout
+    let dark: Bool
+    private var card: Color { dark ? Color(red:0.09,green:0.09,blue:0.10) : .white }
+    private var base: Color { dark ? Color(red:0.15,green:0.15,blue:0.17) : Color(red:0.91,green:0.91,blue:0.92) }
+    private var bar: Color { dark ? card : Color(red:0.05,green:0.05,blue:0.06) }
     @State private var shine = false
     var body: some View {
         GeometryReader { space in
@@ -975,11 +979,11 @@ private struct SavedSkeleton: View {
             ZStack(alignment:.topLeading) {
                 ForEach(layout.boxes.indices, id:\.self) { index in
                     let box = layout.boxes[index].map { CGFloat($0) }
-                    if box.count >= 9 {
+                    if box.count == 6 {
                         RoundedRectangle(cornerRadius:box[4]*scale)
-                            .fill(Color(red:Double(box[5])/255, green:Double(box[6])/255, blue:Double(box[7])/255).opacity(Double(box[8])/255))
+                            .fill(box[5] == 1 ? card : box[5] == 2 ? bar : base)
                             .frame(width:box[2]*scale, height:box[3]*scale)
-                            .opacity(box[8] < 100 && shine ? 0.4 : 1)
+                            .opacity(box[5] == 0 && shine ? 0.45 : 1)
                             .offset(x:box[0]*scale, y:box[1]*scale)
                     }
                 }
@@ -1008,19 +1012,19 @@ private struct Skeleton: View {
                 Circle().fill(base).frame(width:44,height:44)
                 VStack(alignment:.leading,spacing:8) { block(118,9); block(92,16) }
                 Spacer()
-                Circle().fill(base).frame(width:44,height:44)
+                Circle().fill(card).frame(width:44,height:44)
                 Circle().fill(card).frame(width:44,height:44)
             }
             .padding(.top,62)
             // Tarjeta oscura: ventas del día y meta.
             VStack(alignment:.leading,spacing:10) {
-                block(120,11,Color.white.opacity(0.18)); block(188,10,Color.white.opacity(0.18))
-                block(240,30,Color.white.opacity(0.18)); block(180,10,Color.white.opacity(0.18))
+                block(120,11,base); block(188,10,base)
+                block(240,30,base); block(180,10,base)
                 Spacer(minLength:0)
-                block(nil,9,Color.white.opacity(0.18))
+                block(nil,9,base)
             }
             .padding(18).frame(height:218).frame(maxWidth:.infinity,alignment:.leading)
-            .background(dark ? Color(red:0.12,green:0.12,blue:0.14) : Color(red:0.07,green:0.07,blue:0.08),in:RoundedRectangle(cornerRadius:28))
+            .background(card,in:RoundedRectangle(cornerRadius:28))
             // Tarjeta blanca: ventas del mes, barra segmentada y leyenda.
             VStack(alignment:.leading,spacing:10) {
                 HStack { block(130,16); Spacer(); block(72,28) }
@@ -1045,13 +1049,8 @@ private struct Skeleton: View {
                 VStack(alignment:.leading,spacing:8) { block(44,44); block(90,11) }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(card,in:RoundedRectangle(cornerRadius:20))
             }
             Spacer(minLength:0)
-            // Barra de abajo: cinco opciones, la primera seleccionada.
-            HStack {
-                ForEach(0..<5,id:\.self) { item in
-                    Capsule().fill(item == 0 ? Color.white : Color(red:0.27,green:0.27,blue:0.30)).frame(width:item == 0 ? 64 : 24,height:24).frame(maxWidth:.infinity)
-                }
-            }
-            .padding(.vertical,14).background(Color(red:0.05,green:0.05,blue:0.06),in:Capsule())
+            // Barra de abajo, entera.
+            Capsule().fill(dark ? card : Color(red:0.05,green:0.05,blue:0.06)).frame(height:60).padding(.horizontal,-6)
         }
         .padding(.horizontal,16).padding(.bottom,10)
         .background(page)
