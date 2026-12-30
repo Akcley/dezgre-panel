@@ -13,11 +13,11 @@ def previewStorePassword = System.getenv('DEZGRE_PREVIEW_STORE_PASSWORD') ?: 'de
 def previewKeyAlias = System.getenv('DEZGRE_PREVIEW_KEY_ALIAS') ?: 'dezgre-preview'
 def previewKeyPassword = System.getenv('DEZGRE_PREVIEW_KEY_PASSWORD') ?: 'dezgre-preview-v1'
 def buildVersionCode = (System.getenv('DEZGRE_VERSION_CODE') ?: '2').toInteger()
-def buildVersionName = '0.1.51'
+def buildVersionName = '0.1.52'
 
 android {
     namespace 'com.dezgre.mobile'
-    compileSdk 35
+    compileSdk 36
 
     signingConfigs {
         previewStable {
@@ -33,7 +33,7 @@ android {
     defaultConfig {
         applicationId 'com.dezgre.mobile'
         minSdk 23
-        targetSdk 35
+        targetSdk 36
         versionCode buildVersionCode
         versionName buildVersionName
     }
@@ -49,6 +49,9 @@ android {
             }
         }
         release {
+            // Mismo identificador y misma firma que la app ya instalada, para no dejar a nadie atrás.
+            applicationIdSuffix '.preview'
+            if (previewKeystore) signingConfig signingConfigs.previewStable
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -64,7 +67,7 @@ android {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'org.robolectric:robolectric:4.16'
     implementation 'androidx.work:work-runtime:2.10.1'
     implementation platform('com.google.firebase:firebase-bom:34.19.0')
     implementation 'com.google.firebase:firebase-messaging'
