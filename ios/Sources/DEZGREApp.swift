@@ -948,46 +948,67 @@ private struct Loading: View {
 private struct Skeleton: View {
     let dark: Bool
     @State private var shine = false
+    private var page: Color { dark ? Color(red:0.04,green:0.04,blue:0.05) : Color(red:0.96,green:0.96,blue:0.96) }
     private var card: Color { dark ? Color(red:0.09,green:0.09,blue:0.10) : .white }
-    private var base: Color { dark ? Color(red:0.15,green:0.15,blue:0.17) : Color(red:0.91,green:0.91,blue:0.92) }
-    private func block(_ width: CGFloat?, _ height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius:min(12,height/2)).fill(base).frame(width:width,height:height)
+    private var base: Color { dark ? Color(red:0.15,green:0.15,blue:0.17) : Color(red:0.93,green:0.93,blue:0.94) }
+    private func block(_ width: CGFloat?, _ height: CGFloat, _ color: Color? = nil) -> some View {
+        RoundedRectangle(cornerRadius:min(12,height/2)).fill(color ?? base).frame(width:width,height:height)
             .opacity(shine ? 0.45 : 1)
     }
-    private func box<Content: View>(_ height: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment:.leading,spacing:12, content:content)
-            .padding(14).frame(maxWidth:.infinity,minHeight:height,maxHeight:height,alignment:.leading)
-            .background(card,in:RoundedRectangle(cornerRadius:20))
-    }
     var body: some View {
-        VStack(spacing:10) {
+        VStack(spacing:12) {
+            // Cabecera: avatar, saludo y nombre, dos botones redondos.
             HStack(spacing:10) {
-                Circle().fill(card).frame(width:44,height:44)
-                VStack(alignment:.leading,spacing:8) { block(60,10); block(104,16) }
+                Circle().fill(base).frame(width:44,height:44)
+                VStack(alignment:.leading,spacing:8) { block(118,9); block(92,16) }
                 Spacer()
-                Circle().fill(card).frame(width:44,height:44)
+                Circle().fill(base).frame(width:44,height:44)
                 Circle().fill(card).frame(width:44,height:44)
             }
-            box(98) { block(110,11); block(190,32) }
-            HStack(spacing:10) {
-                box(80) { block(64,10); block(88,26) }
-                box(80) { block(64,10); block(88,26) }
+            .padding(.top,62)
+            // Tarjeta oscura: ventas del día y meta.
+            VStack(alignment:.leading,spacing:10) {
+                block(120,11,Color.white.opacity(0.18)); block(188,10,Color.white.opacity(0.18))
+                block(240,30,Color.white.opacity(0.18)); block(180,10,Color.white.opacity(0.18))
+                Spacer(minLength:0)
+                block(nil,9,Color.white.opacity(0.18))
             }
-            box(150) { block(nil,122) }
-            GeometryReader { space in
-                VStack(spacing:10) {
-                    ForEach(0..<max(0,Int(space.size.height / 78)),id:\.self) { _ in
-                        HStack(spacing:12) {
-                            block(44,44)
-                            VStack(alignment:.leading,spacing:9) { block(150,11); block(96,9) }
-                            Spacer()
-                        }.padding(12).background(card,in:RoundedRectangle(cornerRadius:20))
-                    }
+            .padding(18).frame(height:218).frame(maxWidth:.infinity,alignment:.leading)
+            .background(dark ? Color(red:0.12,green:0.12,blue:0.14) : Color(red:0.07,green:0.07,blue:0.08),in:RoundedRectangle(cornerRadius:28))
+            // Tarjeta blanca: ventas del mes, barra segmentada y leyenda.
+            VStack(alignment:.leading,spacing:10) {
+                HStack { block(130,16); Spacer(); block(72,28) }
+                block(230,30)
+                block(120,9)
+                block(nil,24)
+                LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible()),GridItem(.flexible())],alignment:.leading,spacing:12) {
+                    ForEach(0..<6,id:\.self) { _ in VStack(alignment:.leading,spacing:6) { block(58,9); block(34,14) } }
                 }
             }
-            Capsule().fill(Color(red:0.05,green:0.05,blue:0.06)).frame(height:62).padding(.horizontal,-6)
+            .padding(18).frame(maxWidth:.infinity,alignment:.leading).background(card,in:RoundedRectangle(cornerRadius:28))
+            // Expandir.
+            HStack { Spacer(); block(90,12); Spacer() }.padding(.vertical,14).background(card,in:RoundedRectangle(cornerRadius:22))
+            // Herramientas.
+            HStack { block(120,18); Spacer(); block(96,36) }.padding(.top,6)
+            HStack(spacing:10) {
+                VStack(alignment:.leading,spacing:8) { block(44,44); block(90,11) }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(card,in:RoundedRectangle(cornerRadius:20))
+                VStack(alignment:.leading,spacing:8) { block(44,44); block(90,11) }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(card,in:RoundedRectangle(cornerRadius:20))
+            }
+            HStack(spacing:10) {
+                VStack(alignment:.leading,spacing:8) { block(44,44); block(90,11) }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(card,in:RoundedRectangle(cornerRadius:20))
+                VStack(alignment:.leading,spacing:8) { block(44,44); block(90,11) }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(card,in:RoundedRectangle(cornerRadius:20))
+            }
+            Spacer(minLength:0)
+            // Barra de abajo: cinco opciones, la primera seleccionada.
+            HStack {
+                ForEach(0..<5,id:\.self) { item in
+                    Capsule().fill(item == 0 ? Color.white : Color(red:0.27,green:0.27,blue:0.30)).frame(width:item == 0 ? 64 : 24,height:24).frame(maxWidth:.infinity)
+                }
+            }
+            .padding(.vertical,14).background(Color(red:0.05,green:0.05,blue:0.06),in:Capsule())
         }
-        .padding(.horizontal,16).padding(.top,12).padding(.bottom,6)
+        .padding(.horizontal,16).padding(.bottom,10)
+        .background(page)
         .onAppear { withAnimation(.easeInOut(duration:0.7).repeatForever(autoreverses:true)) { shine = true } }
     }
 }
