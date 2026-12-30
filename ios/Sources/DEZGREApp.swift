@@ -996,10 +996,8 @@ private struct Root: View {
     @StateObject private var model = Model()
     @Environment(\.scenePhase) private var scenePhase
     @State private var systemDark = Look.systemDark
-    // La entrada se alcanza a ver al abrir y al volver del segundo plano.
+    // La entrada se alcanza a ver al abrir la app desde cero; al volver se sigue donde estaba.
     @State private var intro = true
-    @State private var away = false
-    @State private var entry = 0
     var body: some View {
         Group {
             if let url=model.panelURL {
@@ -1013,7 +1011,7 @@ private struct Root: View {
                           systemDark:systemDark,themeChoice:model.themeChoice,pushRoute:model.pushRoute)
                         .id(url)
                     if !model.panelReady || intro {
-                        Loading(color:model.panelColor,dark:model.panelDark).id(entry).transition(.opacity)
+                        Loading(color:model.panelColor,dark:model.panelDark).transition(.opacity)
                             .task(id:url) {
                                 try? await Task.sleep(nanoseconds:12_000_000_000)
                                 if !Task.isCancelled { model.panelReady = true }
@@ -1056,13 +1054,9 @@ private struct Root: View {
             await model.start()
             if let pending=PushDelegate.pendingRoute {model.accept(pending)}
         }
-        .task(id:entry) {
+        .task {
             try? await Task.sleep(nanoseconds:1_100_000_000)
             if !Task.isCancelled { withAnimation(.easeOut(duration:0.2)) { intro = false } }
-        }
-        .onChange(of:scenePhase) { phase in
-            if phase == .background { away = true }
-            else if phase == .active && away { away = false; entry += 1; intro = true }
         }
         .task(id:scenePhase) {
             guard scenePhase == .active else{return}
