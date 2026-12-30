@@ -51,23 +51,6 @@ public final class PanelWebActivity extends Activity {
     private FrameLayout root;
     private WebView webView;
     private DezgrePreloadView preload;
-    /** Elegir un archivo o tomar una foto no cuenta como salir de la app. */
-    private boolean choosingFile;
-
-    /** Al volver del segundo plano: la misma entrada, un momento, sin recargar nada. */
-    private void showReturnIntro() {
-        boolean left = DezgreApp.consumeBackground();
-        boolean picking = choosingFile;
-        choosingFile = false;
-        if (!left || picking || !preloadDismissed || preload != null || root == null) return;
-        DezgrePreloadView.restart();
-        final DezgrePreloadView intro = new DezgrePreloadView(this);
-        root.addView(intro, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        intro.animate().alpha(0f).setStartDelay(DezgrePreloadView.remaining()).setDuration(180L)
-                .withEndAction(() -> root.removeView(intro)).start();
-    }
     private ValueCallback<Uri[]> fileChooserCallback;
     private boolean mainFrameCommitted = false;
     private boolean preloadDismissed = false;
@@ -289,7 +272,6 @@ public final class PanelWebActivity extends Activity {
             ) {
                 if (fileChooserCallback != null) fileChooserCallback.onReceiveValue(null);
                 fileChooserCallback = filePathCallback;
-                choosingFile = true;
                 Intent chooserIntent;
                 try {
                     chooserIntent = fileChooserParams.createIntent();
@@ -836,7 +818,6 @@ public final class PanelWebActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        showReturnIntro();
         payForeground=new java.lang.ref.WeakReference<>(this);
         PayNotificationListener.requestRefresh(this);
         payHandler.removeCallbacks(payPoll);payHandler.post(payPoll);

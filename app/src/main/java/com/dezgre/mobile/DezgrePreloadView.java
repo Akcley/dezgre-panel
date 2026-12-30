@@ -54,9 +54,6 @@ final class DezgrePreloadView extends FrameLayout {
     private static final long LOGO_MS = 600L, MINIMUM_MS = 1100L, SAME_ENTRY_MS = 15000L;
     private static long since, lastSeen;
 
-    /** Al volver del segundo plano la entrada empieza de nuevo. */
-    static void restart() { since = 0L; }
-
     /** Lo que falta para que la entrada se alcance a ver. */
     static long remaining() { return Math.max(0L, since + MINIMUM_MS - SystemClock.uptimeMillis()); }
 
