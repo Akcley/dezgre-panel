@@ -921,17 +921,74 @@ private struct UnevenTop: Shape {
     }
 }
 
+/// Primero logo y rueda; luego el esqueleto de la app mientras se conecta. Igual que en Android.
 private struct Loading: View {
     let color: Color
     let dark: Bool
+    @State private var skeleton = false
     var body: some View {
         ZStack {
             color.ignoresSafeArea()
-            VStack(spacing:20) {
-                Image("Brand").resizable().scaledToFit().frame(width:78,height:78).clipShape(RoundedRectangle(cornerRadius:18))
-                ProgressView().tint(dark ? .white : Look.ink)
+            if skeleton {
+                Skeleton(dark:dark).transition(.opacity)
+            } else {
+                VStack(spacing:20) {
+                    Image("Brand").resizable().scaledToFit().frame(width:78,height:78).clipShape(RoundedRectangle(cornerRadius:18))
+                    ProgressView().tint(dark ? .white : Look.ink)
+                }.transition(.opacity)
             }
         }
+        .task {
+            try? await Task.sleep(nanoseconds:600_000_000)
+            withAnimation(.easeOut(duration:0.2)) { skeleton = true }
+        }
+    }
+}
+
+private struct Skeleton: View {
+    let dark: Bool
+    @State private var shine = false
+    private var card: Color { dark ? Color(red:0.09,green:0.09,blue:0.10) : .white }
+    private var base: Color { dark ? Color(red:0.15,green:0.15,blue:0.17) : Color(red:0.91,green:0.91,blue:0.92) }
+    private func block(_ width: CGFloat?, _ height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius:min(12,height/2)).fill(base).frame(width:width,height:height)
+            .opacity(shine ? 0.45 : 1)
+    }
+    private func box<Content: View>(_ height: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment:.leading,spacing:12, content:content)
+            .padding(14).frame(maxWidth:.infinity,minHeight:height,maxHeight:height,alignment:.leading)
+            .background(card,in:RoundedRectangle(cornerRadius:20))
+    }
+    var body: some View {
+        VStack(spacing:10) {
+            HStack(spacing:10) {
+                Circle().fill(card).frame(width:44,height:44)
+                VStack(alignment:.leading,spacing:8) { block(60,10); block(104,16) }
+                Spacer()
+                Circle().fill(card).frame(width:44,height:44)
+                Circle().fill(card).frame(width:44,height:44)
+            }
+            box(98) { block(110,11); block(190,32) }
+            HStack(spacing:10) {
+                box(80) { block(64,10); block(88,26) }
+                box(80) { block(64,10); block(88,26) }
+            }
+            box(150) { block(nil,122) }
+            GeometryReader { space in
+                VStack(spacing:10) {
+                    ForEach(0..<max(0,Int(space.size.height / 78)),id:\.self) { _ in
+                        HStack(spacing:12) {
+                            block(44,44)
+                            VStack(alignment:.leading,spacing:9) { block(150,11); block(96,9) }
+                            Spacer()
+                        }.padding(12).background(card,in:RoundedRectangle(cornerRadius:20))
+                    }
+                }
+            }
+            Capsule().fill(Color(red:0.05,green:0.05,blue:0.06)).frame(height:62).padding(.horizontal,-6)
+        }
+        .padding(.horizontal,16).padding(.top,12).padding(.bottom,6)
+        .onAppear { withAnimation(.easeInOut(duration:0.7).repeatForever(autoreverses:true)) { shine = true } }
     }
 }
 
@@ -939,6 +996,10 @@ private struct Root: View {
     @StateObject private var model = Model()
     @Environment(\.scenePhase) private var scenePhase
     @State private var systemDark = Look.systemDark
+    // La entrada se alcanza a ver al abrir y al volver del segundo plano.
+    @State private var intro = true
+    @State private var away = false
+    @State private var entry = 0
     var body: some View {
         Group {
             if let url=model.panelURL {
@@ -951,8 +1012,8 @@ private struct Root: View {
                           onTheme:{ mode,hex in model.applyTheme(mode,hex) },onChoice:{ model.chooseTheme($0) },
                           systemDark:systemDark,themeChoice:model.themeChoice,pushRoute:model.pushRoute)
                         .id(url)
-                    if !model.panelReady {
-                        Loading(color:model.panelColor,dark:model.panelDark).transition(.opacity)
+                    if !model.panelReady || intro {
+                        Loading(color:model.panelColor,dark:model.panelDark).id(entry).transition(.opacity)
                             .task(id:url) {
                                 try? await Task.sleep(nanoseconds:12_000_000_000)
                                 if !Task.isCancelled { model.panelReady = true }
@@ -994,6 +1055,14 @@ private struct Root: View {
         }.tint(Look.ink).task {
             await model.start()
             if let pending=PushDelegate.pendingRoute {model.accept(pending)}
+        }
+        .task(id:entry) {
+            try? await Task.sleep(nanoseconds:1_100_000_000)
+            if !Task.isCancelled { withAnimation(.easeOut(duration:0.2)) { intro = false } }
+        }
+        .onChange(of:scenePhase) { phase in
+            if phase == .background { away = true }
+            else if phase == .active && away { away = false; entry += 1; intro = true }
         }
         .task(id:scenePhase) {
             guard scenePhase == .active else{return}
