@@ -524,6 +524,16 @@ public final class PanelWebActivity extends Activity {
             DezgrePreloadView.rememberChoice(PanelWebActivity.this, choice);
         }
 
+        /** La versión instalada, sin el sufijo de la compilación. */
+        @JavascriptInterface
+        public String appVersion() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName.replace("-preview", "");
+            } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+                return "";
+            }
+        }
+
         @JavascriptInterface
         public String appIcons() {
             return AppIcons.OPTIONS;
