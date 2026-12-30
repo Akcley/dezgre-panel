@@ -79,8 +79,7 @@ final class EntryUi {
     /** Barra de estado negra sobre la cabecera oscura; clara al volver al resto. */
     static void systemBars(Activity activity, boolean darkHeader) {
         Window window = activity.getWindow();
-        window.setStatusBarColor(darkHeader ? INK : Color.rgb(247, 247, 247));
-        window.setNavigationBarColor(darkHeader ? WHITE : Color.rgb(247, 247, 247));
+        Edges.bars(window, darkHeader ? INK : Color.rgb(247, 247, 247), darkHeader ? WHITE : Color.rgb(247, 247, 247));
         if (Build.VERSION.SDK_INT < 23) return;
         int flags = window.getDecorView().getSystemUiVisibility();
         flags = darkHeader ? flags & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;

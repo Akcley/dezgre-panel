@@ -76,8 +76,7 @@ public final class PanelWebActivity extends Activity {
         int startColor = startDark ? PANEL_DARK_BG : PANEL_LIGHT_BG;
         currentPanelColor = startColor;
         Window window = getWindow();
-        window.setStatusBarColor(startColor);
-        window.setNavigationBarColor(startColor);
+        Edges.bars(window, startColor, startColor);
         // Lo que asoma mientras sube el teclado es la ventana: debe tener el color del tema, no blanco.
         window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(startColor));
         setLightSystemBars(!startDark);
@@ -587,8 +586,7 @@ public final class PanelWebActivity extends Activity {
         if (webView != null) webView.setBackgroundColor(color);
 
         Window window = getWindow();
-        window.setStatusBarColor(color);
-        window.setNavigationBarColor(color);
+        Edges.bars(window, color, color);
         window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(color));
 
         // Keep the navigation area opaque and theme-matched. No edge-to-edge/Insets
