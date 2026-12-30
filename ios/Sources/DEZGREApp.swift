@@ -289,7 +289,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.52"
+                "deviceId":deviceId, "appVersion":"0.1.53"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -973,19 +973,20 @@ private struct Root: View {
                     selection.padding(.horizontal,22).padding(.vertical,34).frame(maxWidth:480).frame(maxWidth:.infinity).disabled(model.busy)
                 }.background(Color.white.ignoresSafeArea()).preferredColorScheme(.light)
             } else if model.hasSession {
-                ZStack {
-                    model.panelColor.ignoresSafeArea()
-                    VStack(spacing:14) {
-                        Image("Brand").resizable().scaledToFit().frame(width:78,height:78).clipShape(RoundedRectangle(cornerRadius:18))
-                        Text("Abriendo tu espacio…").font(.system(size:19,weight:.bold))
-                        if model.busy { ProgressView() }
-                        else {
-                            if !model.message.isEmpty { Text(model.message).font(.system(size:13)).foregroundColor(Look.danger).multilineTextAlignment(.center) }
+                if model.busy || model.message.isEmpty {
+                    // La misma pantalla de carga que sigue después: el logo y la rueda no se mueven.
+                    Loading(color:model.panelColor,dark:model.panelDark).preferredColorScheme(model.panelDark ? .dark : .light)
+                } else {
+                    ZStack {
+                        model.panelColor.ignoresSafeArea()
+                        VStack(spacing:14) {
+                            Image("Brand").resizable().scaledToFit().frame(width:78,height:78).clipShape(RoundedRectangle(cornerRadius:18))
+                            Text(model.message).font(.system(size:13)).foregroundColor(Look.danger).multilineTextAlignment(.center)
                             Button("Reintentar") { Task { await model.retry() } }.font(.system(size:15,weight:.bold))
                             Button("Cerrar sesión",role:.destructive) { Task { await model.logout() } }
-                        }
-                    }.padding(24).foregroundColor(model.panelDark ? .white : Look.ink)
-                }.preferredColorScheme(model.panelDark ? .dark : .light)
+                        }.padding(24).foregroundColor(model.panelDark ? .white : Look.ink)
+                    }.preferredColorScheme(model.panelDark ? .dark : .light)
+                }
             } else {
                 LoginView(model:model).preferredColorScheme(.light)
             }
