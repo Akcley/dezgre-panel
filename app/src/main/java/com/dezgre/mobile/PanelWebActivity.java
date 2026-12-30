@@ -508,6 +508,12 @@ public final class PanelWebActivity extends Activity {
     }
 
     private final class ThemeBridge {
+        /** Forma de la pantalla de Inicio (solo cajas y colores) para el esqueleto de carga. */
+        @JavascriptInterface
+        public void onLayout(String layout) {
+            DezgrePreloadView.rememberLayout(PanelWebActivity.this, layout);
+        }
+
         @JavascriptInterface
         public boolean systemDark() {
             return DezgrePreloadView.systemDark(PanelWebActivity.this);

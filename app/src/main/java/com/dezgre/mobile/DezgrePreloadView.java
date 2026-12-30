@@ -11,6 +11,9 @@ import android.graphics.Paint;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.view.Gravity;
@@ -44,6 +47,11 @@ final class DezgrePreloadView extends FrameLayout {
     static void rememberChoice(Context context, String choice) {
         if (!"light".equals(choice) && !"dark".equals(choice) && !"system".equals(choice)) return;
         context.getSharedPreferences("dezgre_ui", Context.MODE_PRIVATE).edit().putString("theme_choice", choice).apply();
+    }
+
+    static void rememberLayout(Context context, String layout) {
+        if (layout == null || layout.length() > 20000) return;
+        context.getSharedPreferences("dezgre_ui", Context.MODE_PRIVATE).edit().putString("home_layout", layout).apply();
     }
 
     static void rememberDark(Context context, boolean dark) {
@@ -118,6 +126,7 @@ final class DezgrePreloadView extends FrameLayout {
             super(context);
             basePaint.setColor(dark(context) ? Color.rgb(30, 30, 33) : Color.rgb(232, 233, 236));
             setLayerType(LAYER_TYPE_HARDWARE, null);
+            loadSaved();
             startAnimation();
         }
 
@@ -152,6 +161,7 @@ final class DezgrePreloadView extends FrameLayout {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+            if (drawSaved(canvas)) return;
             boolean dark = dark(getContext());
             int width = getWidth(), height = getHeight();
             int side = dp(16), right = width - side, inner = side + dp(18), innerRight = right - dp(18);
@@ -222,6 +232,42 @@ final class DezgrePreloadView extends FrameLayout {
                 if (item == 0) roundCard(canvas, center - dp(34), height - dp(64), center + dp(34), height - dp(20), dp(22), fill(Color.WHITE));
                 block(canvas, center - dp(12), height - dp(56), dp(24), dp(24), fill(item == 0 ? Color.rgb(13, 13, 15) : Color.rgb(70, 70, 76)));
             }
+        }
+
+        private JSONArray boxes;
+        private double layoutWidth;
+        private final Paint boxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private void loadSaved() {
+            try {
+                JSONObject saved = new JSONObject(getContext()
+                        .getSharedPreferences("dezgre_ui", Context.MODE_PRIVATE).getString("home_layout", ""));
+                layoutWidth = saved.getDouble("width");
+                boxes = saved.getJSONArray("boxes");
+            } catch (Exception none) {
+                boxes = null;
+            }
+        }
+
+        /** El esqueleto con las medidas reales de la última pantalla de Inicio de este celular. */
+        private boolean drawSaved(Canvas canvas) {
+            if (boxes == null || layoutWidth < 200) return false;
+            float scale = (float) (getWidth() / layoutWidth);
+            for (int index = 0; index < boxes.length(); index++) {
+                JSONArray box = boxes.optJSONArray(index);
+                if (box == null || box.length() < 9) continue;
+                float left = box.optInt(0) * scale, top = box.optInt(1) * scale;
+                float right = left + box.optInt(2) * scale, bottom = top + box.optInt(3) * scale;
+                float radius = box.optInt(4) * scale;
+                boxPaint.setColor(Color.argb(box.optInt(8), box.optInt(5), box.optInt(6), box.optInt(7)));
+                canvas.drawRoundRect(left, top, right, bottom, radius, radius, boxPaint);
+                if (gradient != null && box.optInt(8) < 100) {
+                    shimmerMatrix.setTranslate(shimmerProgress * getWidth() * 1.65f, 0f);
+                    gradient.setLocalMatrix(shimmerMatrix);
+                    canvas.drawRoundRect(left, top, right, bottom, radius, radius, shimmerPaint);
+                }
+            }
+            return true;
         }
 
         private Paint fill(int color) {
