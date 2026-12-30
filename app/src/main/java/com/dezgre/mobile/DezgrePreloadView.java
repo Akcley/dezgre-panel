@@ -153,48 +153,94 @@ final class DezgrePreloadView extends FrameLayout {
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             boolean dark = dark(getContext());
-            int width = getWidth(), height = getHeight(), side = dp(16), right = width - side;
-            int half = (right - side - dp(10)) / 2;
-            cardPaint.setColor(dark ? Color.rgb(23, 23, 26) : Color.WHITE);
+            int width = getWidth(), height = getHeight();
+            int side = dp(16), right = width - side, inner = side + dp(18), innerRight = right - dp(18);
+            int third = (innerRight - inner) / 3;
+            Paint white = fill(dark ? Color.rgb(23, 23, 26) : Color.WHITE);
+            Paint darkCard = fill(dark ? Color.rgb(30, 30, 34) : Color.rgb(16, 16, 18));
+            Paint onDark = fill(Color.rgb(64, 64, 70));
+            Paint pill = fill(dark ? Color.rgb(30, 30, 34) : Color.WHITE);
 
-            oval(canvas, side, dp(14), dp(44));
-            oval(canvas, right - dp(44), dp(14), dp(44));
-            oval(canvas, right - dp(98), dp(14), dp(44));
-            block(canvas, side + dp(56), dp(20), dp(60), dp(10));
-            block(canvas, side + dp(56), dp(38), dp(104), dp(16));
+            // Cabecera: avatar, saludo, nombre y dos botones redondos.
+            oval(canvas, side, dp(62), dp(44), white);
+            block(canvas, side + dp(56), dp(70), dp(118), dp(9), basePaint);
+            block(canvas, side + dp(56), dp(88), dp(92), dp(16), basePaint);
+            oval(canvas, right - dp(94), dp(62), dp(44), fill(dark ? Color.rgb(40, 40, 44) : Color.rgb(16, 16, 18)));
+            oval(canvas, right - dp(44), dp(62), dp(44), white);
 
-            card(canvas, side, dp(74), right - side, dp(98));
-            block(canvas, side + dp(14), dp(90), dp(110), dp(11));
-            block(canvas, side + dp(14), dp(114), dp(190), dp(32));
-            for (int column = 0; column < 2; column++) {
-                int left = side + column * (half + dp(10));
-                card(canvas, left, dp(182), half, dp(80));
-                block(canvas, left + dp(14), dp(196), dp(64), dp(10));
-                block(canvas, left + dp(14), dp(218), dp(88), dp(26));
+            // Tarjeta oscura: ventas del día, meta y barra.
+            roundCard(canvas, side, dp(121), right, dp(339), dp(28), darkCard);
+            block(canvas, inner, dp(142), dp(120), dp(11), onDark);
+            block(canvas, inner, dp(164), dp(188), dp(10), onDark);
+            block(canvas, inner, dp(196), dp(240), dp(30), onDark);
+            block(canvas, inner, dp(236), dp(180), dp(10), onDark);
+            block(canvas, inner, dp(282), dp(110), dp(10), onDark);
+            block(canvas, innerRight - dp(44), dp(276), dp(44), dp(22), onDark);
+            block(canvas, inner, dp(300), innerRight - inner, dp(10), onDark);
+            block(canvas, inner, dp(318), dp(120), dp(9), onDark);
+
+            // Tarjeta blanca: ventas del mes, segmentos y leyenda.
+            roundCard(canvas, side, dp(354), right, dp(611), dp(28), white);
+            block(canvas, inner, dp(372), dp(130), dp(16), basePaint);
+            block(canvas, innerRight - dp(72), dp(370), dp(72), dp(28), pill);
+            block(canvas, inner, dp(400), dp(230), dp(30), basePaint);
+            block(canvas, inner, dp(440), dp(120), dp(9), basePaint);
+            block(canvas, innerRight - dp(32), dp(440), dp(32), dp(9), basePaint);
+            block(canvas, inner, dp(466), innerRight - inner, dp(24), basePaint);
+            for (int row = 0; row < 2; row++) {
+                for (int col = 0; col < 3; col++) {
+                    int left = inner + col * third, top = dp(502) + row * dp(38);
+                    oval(canvas, left, top + dp(2), dp(8), basePaint);
+                    block(canvas, left + dp(14), top, dp(58), dp(9), basePaint);
+                    block(canvas, left, top + dp(18), dp(34), dp(14), basePaint);
+                }
             }
-            card(canvas, side, dp(272), right - side, dp(150));
-            block(canvas, side + dp(14), dp(286), right - side - dp(28), dp(122));
-            for (int top = dp(432); top + dp(68) < height - dp(84); top += dp(78)) {
-                card(canvas, side, top, right - side, dp(68));
-                block(canvas, side + dp(12), top + dp(12), dp(44), dp(44));
-                block(canvas, side + dp(68), top + dp(20), dp(150), dp(11));
-                block(canvas, side + dp(68), top + dp(40), dp(96), dp(9));
+
+            // Expandir, Herramientas y sus cuadros.
+            roundCard(canvas, side, dp(628), right, dp(670), dp(22), white);
+            block(canvas, width / 2 - dp(45), dp(644), dp(90), dp(12), basePaint);
+            block(canvas, side, dp(698), dp(120), dp(18), basePaint);
+            roundCard(canvas, right - dp(104), dp(692), right, dp(728), dp(18), pill);
+            block(canvas, right - dp(84), dp(704), dp(64), dp(12), basePaint);
+            for (int row = 0; row < 2; row++) {
+                for (int column = 0; column < 2; column++) {
+                    int left = side + column * ((right - side - dp(10)) / 2 + dp(10));
+                    int widthCard = (right - side - dp(10)) / 2;
+                    int top = dp(740) + row * dp(92);
+                    roundCard(canvas, left, top, left + widthCard, top + dp(82), dp(20), white);
+                    block(canvas, left + dp(12), top + dp(18), dp(44), dp(44), basePaint);
+                    block(canvas, left + dp(68), top + dp(26), dp(90), dp(11), basePaint);
+                    block(canvas, left + dp(68), top + dp(46), dp(60), dp(9), basePaint);
+                }
             }
-            cardPaint.setColor(Color.rgb(13, 13, 15));
-            canvas.drawRoundRect(dp(10), height - dp(72), width - dp(10), height - dp(10), dp(31), dp(31), cardPaint);
+
+            // Barra de abajo: cinco opciones, la primera seleccionada.
+            roundCard(canvas, dp(10), height - dp(72), width - dp(10), height - dp(12), dp(30), fill(Color.rgb(13, 13, 15)));
+            int navWidth = (width - dp(20)) / 5;
+            for (int item = 0; item < 5; item++) {
+                int center = dp(10) + navWidth * item + navWidth / 2;
+                if (item == 0) roundCard(canvas, center - dp(34), height - dp(64), center + dp(34), height - dp(20), dp(22), fill(Color.WHITE));
+                block(canvas, center - dp(12), height - dp(56), dp(24), dp(24), fill(item == 0 ? Color.rgb(13, 13, 15) : Color.rgb(70, 70, 76)));
+            }
         }
 
-        private void card(Canvas canvas, int left, int top, int width, int height) {
-            canvas.drawRoundRect(left, top, left + width, top + height, dp(20), dp(20), cardPaint);
+        private Paint fill(int color) {
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(color);
+            return paint;
         }
 
-        private void oval(Canvas canvas, int left, int top, int size) {
-            canvas.drawOval(left, top, left + size, top + size, cardPaint);
+        private void roundCard(Canvas canvas, int left, int top, int right, int bottom, int radius, Paint paint) {
+            canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
         }
 
-        private void block(Canvas canvas, int left, int top, int width, int height) {
+        private void oval(Canvas canvas, int left, int top, int size, Paint paint) {
+            canvas.drawOval(left, top, left + size, top + size, paint);
+        }
+
+        private void block(Canvas canvas, int left, int top, int width, int height, Paint paint) {
             float radius = Math.min(dp(12), height / 2f);
-            canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, basePaint);
+            canvas.drawRoundRect(left, top, left + width, top + height, radius, radius, paint);
             if (gradient != null) {
                 shimmerMatrix.setTranslate(shimmerProgress * getWidth() * 1.65f, 0f);
                 gradient.setLocalMatrix(shimmerMatrix);
