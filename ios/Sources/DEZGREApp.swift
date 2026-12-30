@@ -290,7 +290,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.55"
+                "deviceId":deviceId, "appVersion":"0.1.56"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -490,6 +490,7 @@ private struct Panel: UIViewRepresentable {
           appVersion: function () { return window.__dezgreAppVersion || ''; },
           appIcons: function () { return window.__dezgreAppIcons || ''; },
           appIcon: function () { return window.__dezgreAppIcon || 'original'; },
+          onLayout: function (layout) { window.webkit.messageHandlers.dezgrePanelColor.postMessage({ layout: String(layout) }); },
           onAppIcon: function (choice) { window.__dezgreAppIcon = String(choice); window.webkit.messageHandlers.dezgrePanelColor.postMessage({ icon: String(choice) }); }
         };
         """
@@ -666,6 +667,7 @@ private struct Panel: UIViewRepresentable {
                 let url=message.frameInfo.request.url, allowed(url),
                 let body=message.body as? [String:Any] else { return }
             if let choice=body["choice"] as? String { onChoice(choice); return }
+            if let layout=body["layout"] as? String { SavedLayout.store(layout); return }
             if let icon=body["icon"] as? String {
                 let web=message.webView
                 // Si el iPhone no acepta el cambio, la página vuelve a marcar el que sigue puesto.
@@ -930,7 +932,11 @@ private struct Loading: View {
         ZStack {
             color.ignoresSafeArea()
             if skeleton {
-                Skeleton(dark:dark).transition(.opacity)
+                if let saved = SavedLayout.last {
+                    SavedSkeleton(layout:saved).transition(.opacity)
+                } else {
+                    Skeleton(dark:dark).transition(.opacity)
+                }
             } else {
                 VStack(spacing:20) {
                     Image("Brand").resizable().scaledToFit().frame(width:78,height:78).clipShape(RoundedRectangle(cornerRadius:18))
@@ -942,6 +948,46 @@ private struct Loading: View {
             try? await Task.sleep(nanoseconds:600_000_000)
             withAnimation(.easeOut(duration:0.2)) { skeleton = true }
         }
+    }
+}
+
+/// Forma de la última pantalla de Inicio de este iPhone: solo cajas y colores, sin contenido.
+private struct SavedLayout: Decodable {
+    let width: Double
+    let boxes: [[Double]]
+    static func store(_ text: String) {
+        if text.count <= 20000 { UserDefaults.standard.set(text, forKey:"dezgre.homeLayout") }
+    }
+    static var last: SavedLayout? {
+        guard let text = UserDefaults.standard.string(forKey:"dezgre.homeLayout"),
+              let saved = try? JSONDecoder().decode(SavedLayout.self, from:Data(text.utf8)),
+              saved.width >= 200 else { return nil }
+        return saved
+    }
+}
+
+private struct SavedSkeleton: View {
+    let layout: SavedLayout
+    @State private var shine = false
+    var body: some View {
+        GeometryReader { space in
+            let scale = space.size.width / CGFloat(layout.width)
+            ZStack(alignment:.topLeading) {
+                ForEach(layout.boxes.indices, id:\.self) { index in
+                    let box = layout.boxes[index].map { CGFloat($0) }
+                    if box.count >= 9 {
+                        RoundedRectangle(cornerRadius:box[4]*scale)
+                            .fill(Color(red:Double(box[5])/255, green:Double(box[6])/255, blue:Double(box[7])/255).opacity(Double(box[8])/255))
+                            .frame(width:box[2]*scale, height:box[3]*scale)
+                            .opacity(box[8] < 100 && shine ? 0.4 : 1)
+                            .offset(x:box[0]*scale, y:box[1]*scale)
+                    }
+                }
+            }
+            .frame(width:space.size.width, height:space.size.height, alignment:.topLeading)
+            .clipped()
+        }
+        .onAppear { withAnimation(.easeInOut(duration:0.7).repeatForever(autoreverses:true)) { shine = true } }
     }
 }
 
