@@ -108,7 +108,8 @@ private struct Store: Identifiable {
     private var registeringPush = false
     private var pushRequested = false
     private let logger = Logger(subsystem: "com.dezgre.mobile", category: "push")
-    let webData = WKWebsiteDataStore.nonPersistent()
+    // Permanente: las fotos y archivos de la web quedan en el iPhone. Al cerrar sesión se borra todo.
+    let webData = WKWebsiteDataStore.default()
     var deviceId: String { tokens["deviceId"] ?? pushStore.deviceId() }
     var activeStoreId: String? {
         guard let access=tokens["access"] else{return nil}
@@ -289,7 +290,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.54"
+                "deviceId":deviceId, "appVersion":"0.1.55"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
