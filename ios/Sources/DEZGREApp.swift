@@ -289,7 +289,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.50"
+                "deviceId":deviceId, "appVersion":"0.1.51"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -355,13 +355,29 @@ private struct Store: Identifiable {
         if #available(iOS 18.0, *) { return "auto,original,claro,oscuro" }
         return "original,claro,oscuro"
     }
-    static var current: String { assets.first { $0.value == UIApplication.shared.alternateIconName }?.key ?? "original" }
+    /// Lo elegido se guarda aquí: justo después del cambio, el iPhone puede seguir respondiendo con el ícono anterior.
+    private static let key = "dezgreAppIcon"
+    private static var saved: String? { UserDefaults.standard.string(forKey: key).flatMap { assets[$0] == nil ? nil : $0 } }
+    static var current: String { saved ?? assets.first { $0.value == UIApplication.shared.alternateIconName }?.key ?? "original" }
     /// Lo que la página lee para marcar el ícono puesto.
-    static var script: String { "window.__dezgreAppIcons='\(options)';window.__dezgreAppIcon='\(current)';" }
+    static var script: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        return "window.__dezgreAppIcons='\(options)';window.__dezgreAppIcon='\(current)';window.__dezgreAppVersion='\(version)';"
+    }
     static func choose(_ choice: String, done: @escaping @MainActor () -> Void) {
-        guard let asset = assets[choice], asset != UIApplication.shared.alternateIconName else { return }
-        UIApplication.shared.setAlternateIconName(asset) { _ in
-            Task { @MainActor in done() }
+        guard let asset = assets[choice] else { return }
+        if saved == choice && asset == UIApplication.shared.alternateIconName { return }
+        if asset == UIApplication.shared.alternateIconName {
+            UserDefaults.standard.set(choice, forKey: key)
+            done()
+            return
+        }
+        UIApplication.shared.setAlternateIconName(asset) { error in
+            let accepted = error == nil
+            Task { @MainActor in
+                if accepted { UserDefaults.standard.set(choice, forKey: key) }
+                done()
+            }
         }
     }
 }
@@ -470,6 +486,7 @@ private struct Panel: UIViewRepresentable {
           systemDark: function () { return window.__dezgreSystemDark === true; },
           preference: function () { return window.__dezgreThemeChoice || ''; },
           onPreference: function (choice) { window.__dezgreThemeChoice = String(choice); window.webkit.messageHandlers.dezgrePanelColor.postMessage({ choice: String(choice) }); },
+          appVersion: function () { return window.__dezgreAppVersion || ''; },
           appIcons: function () { return window.__dezgreAppIcons || ''; },
           appIcon: function () { return window.__dezgreAppIcon || 'original'; },
           onAppIcon: function (choice) { window.__dezgreAppIcon = String(choice); window.webkit.messageHandlers.dezgrePanelColor.postMessage({ icon: String(choice) }); }
