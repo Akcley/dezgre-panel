@@ -184,6 +184,18 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_alertas" />
         </receiver>
+        <receiver android:name=".DezgreWidgets$Dato1" android:label="Mi mes / Shalom" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato1" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Dato2" android:label="Mi meta / puesto" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato2" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Lista" android:label="Mi lista" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lista" />
+        </receiver>
     </application>
 </manifest>
 

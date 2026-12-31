@@ -27,20 +27,23 @@ import java.nio.charset.StandardCharsets;
 /** Widgets de la pantalla de inicio. El servidor decide qué ve cada rol. */
 public class DezgreWidgets extends AppWidgetProvider {
     private static final String PREFS = "dezgre_widgets";
-    private static final Class<?>[] KINDS = {Ventas.class, Pedidos.class, Logistica.class, Diseno.class, Alertas.class};
-    private static final String[] KEYS = {"ventas", "pedidos", "logistica", "diseno", "alertas"};
-    private static final String[] TITLES = {"Ventas de hoy", "Pedidos de hoy", "Por atender", "Comentarios por revisar", "Alertas"};
-    private static final String[] EVENTS = {"ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED", "PRODUCT_REVIEW_CREATED", "WHATSAPP_CONNECTION_DISCONNECTED"};
-    private static final int[] DOTS = {R.id.w_dot1, R.id.w_dot2, R.id.w_dot3};
-    private static final int[] LABELS = {R.id.w_label1, R.id.w_label2, R.id.w_label3};
-    private static final int[] STATS = {R.id.w_stat1, R.id.w_stat2, R.id.w_stat3};
-    private static final int[] COLS = {R.id.w_col1, R.id.w_col2, R.id.w_col3};
+    private static final Class<?>[] KINDS = {Ventas.class, Pedidos.class, Logistica.class, Diseno.class, Alertas.class, Dato1.class, Dato2.class, Lista.class};
+    private static final String[] KEYS = {"ventas", "pedidos", "logistica", "diseno", "alertas", "dato1", "dato2", "lista"};
+    private static final String[] TITLES = {"Ventas de hoy", "Pedidos de hoy", "Por atender", "Mis páginas", "Alertas", "Este mes", "Hoy", "Mi lista"};
+    private static final String[] EVENTS = {"ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED", "PRODUCT_REVIEW_CREATED", "WHATSAPP_CONNECTION_DISCONNECTED", "ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED"};
+    private static final int[] DOTS = {R.id.w_dot1, R.id.w_dot2, R.id.w_dot3, R.id.w_dot4};
+    private static final int[] LABELS = {R.id.w_label1, R.id.w_label2, R.id.w_label3, R.id.w_label4};
+    private static final int[] STATS = {R.id.w_stat1, R.id.w_stat2, R.id.w_stat3, R.id.w_stat4};
+    private static final int[] COLS = {R.id.w_col1, R.id.w_col2, R.id.w_col3, R.id.w_col4};
 
     public static final class Ventas extends DezgreWidgets {}
     public static final class Pedidos extends DezgreWidgets {}
     public static final class Logistica extends DezgreWidgets {}
     public static final class Diseno extends DezgreWidgets {}
     public static final class Alertas extends DezgreWidgets {}
+    public static final class Dato1 extends DezgreWidgets {}
+    public static final class Dato2 extends DezgreWidgets {}
+    public static final class Lista extends DezgreWidgets {}
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
@@ -128,18 +131,20 @@ public class DezgreWidgets extends AppWidgetProvider {
             int[] ids = manager.getAppWidgetIds(new ComponentName(context, KINDS[kind]));
             if (ids.length == 0) continue;
             JSONObject card = cards == null ? null : cards.optJSONObject(KEYS[kind]);
-            RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
+            boolean small = kind == 5 || kind == 6, list = kind == 7;
+            RemoteViews views = new RemoteViews(context.getPackageName(),
+                    small ? R.layout.widget_small : list ? R.layout.widget_list : R.layout.widget);
             views.setTextViewText(R.id.w_title, card == null ? TITLES[kind] : card.optString("title"));
-            views.setTextViewText(R.id.w_badge, card == null ? "" : card.optString("badge"));
-            views.setTextViewText(R.id.w_value, card == null ? "—" : card.optString("value"));
+            if (!small) views.setTextViewText(R.id.w_badge, card == null ? "" : card.optString("badge"));
+            if (!list) views.setTextViewText(R.id.w_value, card == null ? "—" : card.optString("value"));
             views.setTextViewText(R.id.w_sub, card != null ? card.optString("sub")
                     : cards != null ? "No disponible para tu rol"
                     : problem.isEmpty() ? "Abre DEZGRE para actualizar" : problem);
             boolean bar = card != null && card.has("progress");
-            views.setViewVisibility(R.id.w_bar, bar ? View.VISIBLE : View.GONE);
-            if (bar) views.setProgressBar(R.id.w_bar, 100, card.optInt("progress"), false);
+            if (!list) views.setViewVisibility(R.id.w_bar, bar ? View.VISIBLE : View.GONE);
+            if (!list && bar) views.setProgressBar(R.id.w_bar, 100, card.optInt("progress"), false);
             JSONArray stats = card == null ? null : card.optJSONArray("stats");
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < (small ? 0 : list ? 4 : 3); i++) {
                 JSONObject stat = stats == null ? null : stats.optJSONObject(i);
                 views.setViewVisibility(COLS[i], stat == null ? View.INVISIBLE : View.VISIBLE);
                 if (stat == null) continue;
@@ -155,7 +160,8 @@ public class DezgreWidgets extends AppWidgetProvider {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     .putExtra(DezgreNotificationManager.EXTRA_EVENT_TYPE,
                             // Alertas solo lleva a Conexiones si hay un WhatsApp caído.
-                            kind == 4 && !whatsappDown(card) ? "NOTIFICATION_TEST" : EVENTS[kind]);
+                            card != null && card.has("event") ? card.optString("event")
+                                    : kind == 4 && !whatsappDown(card) ? "NOTIFICATION_TEST" : EVENTS[kind]);
             views.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(context, 9100 + kind, open,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
             for (int id : ids) manager.updateAppWidget(id, views);
