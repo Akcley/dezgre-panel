@@ -75,3 +75,12 @@ dependencies {
 }
 
 
+
+// MainActivity se arma en dos pasos (unir las partes y aplicar scripts/patch-mobile-mainactivity.py).
+// Sin el segundo sale la app antigua: la compilación se detiene antes de publicar algo así.
+preBuild.doFirst {
+    def main = file('src/main/java/com/dezgre/mobile/MainActivity.java')
+    if (!main.exists() || !main.text.contains('private void openRealPanel()')) {
+        throw new GradleException('MainActivity sin preparar: ejecuta scripts/patch-mobile-mainactivity.py')
+    }
+}
