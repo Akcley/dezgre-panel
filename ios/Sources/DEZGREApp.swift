@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 import WebKit
 import Security
 import UIKit
@@ -124,6 +125,8 @@ private struct Store: Identifiable {
         return nil
     }
     func accept(_ route:DEZGRENotificationRoute){
+        // Los widgets no dicen de qué tienda son: valen para la que está abierta.
+        if route.storeId.isEmpty{pushRoute=route;return}
         guard let current=activeStoreId else{return}
         guard current==route.storeId else{
             message="Esta notificación pertenece a otra tienda. Abre la tienda correspondiente para verla."
@@ -208,7 +211,7 @@ private struct Store: Identifiable {
                 try await refresh()
                 result = try await api.request("POST", "/auth/switch-store", bearer:tokens["access"], body:body)
             }
-            panelURL = nil
+            panelURL = nil; WidgetShare.clear(); WidgetCenter.shared.reloadAllTimelines()
             try persist(result)
             pushRegisteredFor = ""
             try await openPanel()
@@ -217,7 +220,7 @@ private struct Store: Identifiable {
     /// La web pidió iniciar sesión: se renueva el acceso o se vuelve al inicio de la app.
     func sessionExpired() {
         guard panelURL != nil else { return }
-        panelURL = nil
+        panelURL = nil; WidgetShare.clear(); WidgetCenter.shared.reloadAllTimelines()
         let again = Date().timeIntervalSince(lastReopen) < 60
         lastReopen = Date()
         Task { if again { await self.logout() } else { await self.retry() } }
@@ -290,7 +293,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.57"
+                "deviceId":deviceId, "appVersion":"0.1.58"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -316,7 +319,7 @@ private struct Store: Identifiable {
     }
     private func clearSession(message:String = "") {
         Vault.clear(); tokens=[:]; pushRegisteredFor=""; hasSession=false; pushRequested=false;pushRoute=nil
-        panelURL=nil;password="";stores=[];ticket="";self.message=message
+        WidgetShare.clear();WidgetCenter.shared.reloadAllTimelines();panelURL=nil;password="";stores=[];ticket="";self.message=message
         webData.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast){}
     }
     func retry() async {
@@ -673,6 +676,13 @@ private struct Panel: UIViewRepresentable {
             guard let url=webView.url,allowed(url) else{return}
             loaded=true
             currentWebView=webView
+            if let host=url.host {
+                webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+                    let mine=cookies.filter { host==$0.domain || host.hasSuffix($0.domain.hasPrefix(".") ? $0.domain : "."+$0.domain) }
+                    WidgetShare.save(origin:"https://"+host,cookie:mine.map { $0.name+"="+$0.value }.joined(separator:"; "))
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
+            }
             // El guion inicial guarda el valor de cuando se creó la vista: se refresca en cada carga.
             webView.evaluateJavaScript(themeState + AppIcon.script + "window.dispatchEvent(new Event('dezgre:system-theme'));")
             if let route=pendingRoute {pendingRoute=nil;navigate(webView,for:route)}
@@ -1200,6 +1210,11 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
         }
         return true
     }
+    static func openWidget(_ type:String) {
+        let route=DEZGRENotificationRoute(kind:.home,resourceId:nil,storeId:"",eventId:UUID().uuidString,type:type)
+        pendingRoute=route
+        NotificationCenter.default.post(name:routeReceived,object:route)
+    }
     static func request() {
         UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound,.badge]) { granted,error in
             DispatchQueue.main.async {
@@ -1234,5 +1249,13 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
 }
 @main struct DEZGREApp: App {
     @UIApplicationDelegateAdaptor(PushDelegate.self) var delegate
-    var body: some Scene { WindowGroup { Root() } }
+    var body: some Scene {
+        WindowGroup {
+            Root().onOpenURL { url in
+                // Toque en un widget: dezgre://aviso/TIPO
+                guard url.scheme=="dezgre",url.host=="aviso" else{return}
+                PushDelegate.openWidget(url.lastPathComponent)
+            }
+        }
+    }
 }
