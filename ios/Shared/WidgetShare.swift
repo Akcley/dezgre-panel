@@ -4,12 +4,15 @@ import Foundation
 
 /// Lo que la app le presta a sus widgets: de qué tienda leer y la sesión del panel.
 enum WidgetShare {
-    static var defaults: UserDefaults? {
+    private static var group: String {
         // AltStore y SideStore renombran el grupo al firmar y lo anotan en el Info.plist.
         let renamed = (Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String])?
             .first { $0.contains("com.dezgre.mobile") }
-        return UserDefaults(suiteName: renamed ?? "group.com.dezgre.mobile")
+        return renamed ?? "group.com.dezgre.mobile"
     }
+    /// false cuando la firma de instalación quitó el permiso de compartir entre app y widget.
+    static var shared: Bool { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil }
+    static var defaults: UserDefaults? { UserDefaults(suiteName: group) }
     static func save(origin: String, cookie: String) {
         defaults?.set(origin, forKey: "origin")
         defaults?.set(cookie, forKey: "cookie")

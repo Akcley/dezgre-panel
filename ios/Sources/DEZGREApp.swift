@@ -293,7 +293,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.58"
+                "deviceId":deviceId, "appVersion":"0.1.59"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -676,11 +676,16 @@ private struct Panel: UIViewRepresentable {
             guard let url=webView.url,allowed(url) else{return}
             loaded=true
             currentWebView=webView
-            if let host=url.host {
-                webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
-                    let mine=cookies.filter { host==$0.domain || host.hasSuffix($0.domain.hasPrefix(".") ? $0.domain : "."+$0.domain) }
-                    WidgetShare.save(origin:"https://"+host,cookie:mine.map { $0.name+"="+$0.value }.joined(separator:"; "))
-                    WidgetCenter.shared.reloadAllTimelines()
+            // El panel termina de iniciar sesión sin recargar la página: se vuelve a mirar unos segundos después.
+            for delay in [0.0,4.0,12.0] {
+                DispatchQueue.main.asyncAfter(deadline:.now()+delay) { [weak webView] in
+                    guard let webView, let host=webView.url?.host else{return}
+                    webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+                        let mine=cookies.filter { host==$0.domain || host.hasSuffix($0.domain.hasPrefix(".") ? $0.domain : "."+$0.domain) }
+                        guard !mine.isEmpty else{return}
+                        WidgetShare.save(origin:"https://"+host,cookie:mine.map { $0.name+"="+$0.value }.joined(separator:"; "))
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
                 }
             }
             // El guion inicial guarda el valor de cuando se creó la vista: se refresca en cada carga.
