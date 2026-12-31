@@ -42,11 +42,13 @@ struct DEZGRENotificationRoute {
     let resourceId: String?
     let storeId: String
     let eventId: String
+    var type: String = ""
 }
 
 struct DEZGREPushEvent {
     let eventId: String
     let eventType: DEZGREEventType?
+    let rawType: String
     let storeId: String
     let title: String
     let body: String
@@ -64,6 +66,7 @@ struct DEZGREPushEvent {
         }
 
         eventId = rawEventId
+        self.rawType = rawType.uppercased()
         let type = DEZGREEventType(rawValue: rawType.uppercased())
         eventType = type
         self.storeId = storeId
@@ -83,7 +86,8 @@ struct DEZGREPushEvent {
             kind: eventType?.route ?? .home,
             resourceId: resourceId,
             storeId: storeId,
-            eventId: eventId
+            eventId: eventId,
+            type: rawType
         )
     }
 

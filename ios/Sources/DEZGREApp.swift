@@ -290,7 +290,7 @@ private struct Store: Identifiable {
         do {
             _ = try await api.request("PUT", "/notifications/devices", bearer:access, body:[
                 "platform":"ios", "provider":"apns", "pushToken":token,
-                "deviceId":deviceId, "appVersion":"0.1.56"
+                "deviceId":deviceId, "appVersion":"0.1.57"
             ])
             if tokens["access"] == access { pushRegisteredFor = identity }
             logger.info("APNs device registered in DEZGRE")
@@ -613,20 +613,11 @@ private struct Panel: UIViewRepresentable {
         func navigate(_ webView:WKWebView,for route:DEZGRENotificationRoute){
             guard route.eventId != lastRouteId else{return}
             guard loaded else {pendingRoute=route;return}
-            let suffix:String
-            switch route.kind {
-            case .orders:suffix="/panel/pedidos"
-            case .connections:suffix="/panel/conexiones"
-            case .home:suffix="/inicio"
-            }
-            guard let current=webView.url,allowed(current) else {pendingRoute=route;return}
-            let js="""
-            (()=>{const raw=window.__DEZGRE_INSTALLATION_BASE__||'';
-            const prefix=/^\\/(?:[a-zA-Z0-9_-]+(?:\\/[a-zA-Z0-9_-]+)*)$/.test(raw)?raw:'';
-            const path=prefix+'\(suffix)';
-            if(window.location.pathname!==path)window.location.assign(path);
-            })();
-            """
+            guard let current=webView.url,allowed(current), !current.path.hasSuffix("/panel/access") else {pendingRoute=route;return}
+            // La web decide qué abrir según el tipo y el número.
+            let type=route.type.filter { $0.isASCII && ($0.isLetter || $0 == "_") }
+            let id=(route.resourceId ?? "").filter { $0.isASCII && $0.isNumber }
+            let js="window.__dezgreAviso={type:'\(type)',id:'\(id)'};window.dispatchEvent(new Event('dezgre:aviso'));"
             lastRouteId=route.eventId
             webView.evaluateJavaScript(js,completionHandler:nil)
         }
@@ -658,6 +649,7 @@ private struct Panel: UIViewRepresentable {
             if path == "/panel/login" || path.hasSuffix("/panel/login") || path == "/admin/login" {
                 if !askedLogin { askedLogin = true; onLogin() }
             } else if !path.hasSuffix("/panel/access") {
+                if let route = pendingRoute { pendingRoute = nil; navigate(web, for: route) }
                 let ready = onReady
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.45) { ready() }
             }
