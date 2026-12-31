@@ -51,6 +51,32 @@ public final class PanelWebActivity extends Activity {
     private FrameLayout root;
     private WebView webView;
     private DezgrePreloadView preload;
+
+    /** Notificación tocada que el panel todavía no abrió. */
+    private static volatile String noticeType, noticeId;
+    private static volatile java.lang.ref.WeakReference<PanelWebActivity> alive = new java.lang.ref.WeakReference<>(null);
+
+    static void rememberNotice(String type, String id) {
+        if (type == null || !type.matches("[A-Z_]{3,60}")) return;
+        noticeType = type;
+        noticeId = id != null && id.matches("[0-9]{1,18}") ? id : "";
+    }
+
+    /** true si el panel ya está abierto debajo: basta con volver a él. */
+    static boolean noticeCanWait() {
+        PanelWebActivity panel = alive.get();
+        return noticeType != null && panel != null && !panel.isFinishing() && !panel.isDestroyed();
+    }
+
+    private void openNotice() {
+        if (noticeType == null || webView == null || !preloadDismissed) return;
+        String url = webView.getUrl();
+        if (url == null || isPanelLogin(url) || isPanelAccess(url)) return;
+        String script = "window.__dezgreAviso={type:'" + noticeType + "',id:'" + noticeId
+                + "'};window.dispatchEvent(new Event('dezgre:aviso'));";
+        noticeType = null;
+        webView.evaluateJavascript(script, null);
+    }
     private ValueCallback<Uri[]> fileChooserCallback;
     private boolean mainFrameCommitted = false;
     private boolean preloadDismissed = false;
@@ -392,6 +418,7 @@ public final class PanelWebActivity extends Activity {
     private void dismissPreload(boolean animate) {
         if (preloadDismissed || holdingForAccess() || (webView != null && isPanelLogin(webView.getUrl()) && sessionBusy)) return;
         preloadDismissed = true;
+        if (webView != null) webView.post(this::openNotice);
         if (webView != null) {
             if (animate) {
                 webView.animate().alpha(1f).setDuration(180L).start();
@@ -824,6 +851,8 @@ public final class PanelWebActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        alive = new java.lang.ref.WeakReference<>(this);
+        if (webView != null) webView.post(this::openNotice);
         payForeground=new java.lang.ref.WeakReference<>(this);
         PayNotificationListener.requestRefresh(this);
         payHandler.removeCallbacks(payPoll);payHandler.post(payPoll);

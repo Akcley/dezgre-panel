@@ -79,6 +79,10 @@ public class MainActivity extends Activity {
         api = new ApiClient();
         tokenStore = new SecureTokenStore(this);
         captureNotificationIntent(getIntent());
+        if (PanelWebActivity.noticeCanWait()) {
+            finish();
+            return;
+        }
         bearer = tokenStore.load();
         if (bearer == null) {
             showLogin(null);
@@ -231,6 +235,8 @@ public class MainActivity extends Activity {
 
     private void captureNotificationIntent(Intent intent) {
         if (intent == null) return;
+        PanelWebActivity.rememberNotice(intent.getStringExtra(DezgreNotificationManager.EXTRA_EVENT_TYPE),
+                intent.getStringExtra(DezgreNotificationManager.EXTRA_RESOURCE_ID));
         String tab = intent.getStringExtra(DezgreNotificationManager.EXTRA_ROUTE_TAB);
         if (!"orders".equals(tab) && !"connections".equals(tab)) return;
         pendingNotificationTab = tab;
