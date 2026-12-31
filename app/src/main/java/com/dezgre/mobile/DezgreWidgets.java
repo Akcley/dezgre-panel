@@ -27,10 +27,16 @@ import java.nio.charset.StandardCharsets;
 /** Widgets de la pantalla de inicio. El servidor decide qué ve cada rol. */
 public class DezgreWidgets extends AppWidgetProvider {
     private static final String PREFS = "dezgre_widgets";
-    private static final Class<?>[] KINDS = {Ventas.class, Pedidos.class, Logistica.class, Diseno.class, Alertas.class, Dato1.class, Dato2.class, Lista.class};
-    private static final String[] KEYS = {"ventas", "pedidos", "logistica", "diseno", "alertas", "dato1", "dato2", "lista"};
-    private static final String[] TITLES = {"Ventas de hoy", "Pedidos de hoy", "Por atender", "Mis páginas", "Alertas", "Este mes", "Hoy", "Mi lista"};
-    private static final String[] EVENTS = {"ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED", "PRODUCT_REVIEW_CREATED", "WHATSAPP_CONNECTION_DISCONNECTED", "ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED"};
+    private static final Class<?>[] KINDS = {Ventas.class, Pedidos.class, Logistica.class, Diseno.class, Alertas.class, Dato1.class, Dato2.class, Lista.class,
+            Mimes.class, Puesto.class, Ultimos.class, Shalom.class, Moto.class, Urgente.class, Publicaciones.class, Responder.class, Actividad.class};
+    private static final String[] KEYS = {"ventas", "pedidos", "logistica", "diseno", "alertas", "dato1", "dato2", "lista",
+            "mimes", "puesto", "ultimos", "shalom", "moto", "urgente", "publicaciones", "responder", "actividad"};
+    private static final String[] TITLES = {"Ventas de hoy", "Pedidos de hoy", "Por atender", "Mis páginas", "Alertas", "Este mes", "Hoy", "Mi lista",
+            "Mi mes", "Mi puesto", "Mis últimos pedidos", "Shalom", "Moto", "Urgente", "Hoy", "Sin responder", "Actividad"};
+    private static final String[] EVENTS = {"ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED", "PRODUCT_REVIEW_CREATED", "WHATSAPP_CONNECTION_DISCONNECTED", "ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED",
+            "ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED", "ORDER_RECEIVED", "PRODUCT_REVIEW_CREATED", "PRODUCT_REVIEW_CREATED", "PRODUCT_REVIEW_CREATED"};
+    // S: dato pequeño, L: lista, el resto es la tarjeta grande.
+    private static final String SHAPES = "BBBBBSSLSSLSSLSSL";
     private static final int[] DOTS = {R.id.w_dot1, R.id.w_dot2, R.id.w_dot3, R.id.w_dot4};
     private static final int[] LABELS = {R.id.w_label1, R.id.w_label2, R.id.w_label3, R.id.w_label4};
     private static final int[] STATS = {R.id.w_stat1, R.id.w_stat2, R.id.w_stat3, R.id.w_stat4};
@@ -44,6 +50,15 @@ public class DezgreWidgets extends AppWidgetProvider {
     public static final class Dato1 extends DezgreWidgets {}
     public static final class Dato2 extends DezgreWidgets {}
     public static final class Lista extends DezgreWidgets {}
+    public static final class Mimes extends DezgreWidgets {}
+    public static final class Puesto extends DezgreWidgets {}
+    public static final class Ultimos extends DezgreWidgets {}
+    public static final class Shalom extends DezgreWidgets {}
+    public static final class Moto extends DezgreWidgets {}
+    public static final class Urgente extends DezgreWidgets {}
+    public static final class Publicaciones extends DezgreWidgets {}
+    public static final class Responder extends DezgreWidgets {}
+    public static final class Actividad extends DezgreWidgets {}
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
@@ -131,7 +146,7 @@ public class DezgreWidgets extends AppWidgetProvider {
             int[] ids = manager.getAppWidgetIds(new ComponentName(context, KINDS[kind]));
             if (ids.length == 0) continue;
             JSONObject card = cards == null ? null : cards.optJSONObject(KEYS[kind]);
-            boolean small = kind == 5 || kind == 6, list = kind == 7;
+            boolean small = SHAPES.charAt(kind) == 'S', list = SHAPES.charAt(kind) == 'L';
             RemoteViews views = new RemoteViews(context.getPackageName(),
                     small ? R.layout.widget_small : list ? R.layout.widget_list : R.layout.widget);
             views.setTextViewText(R.id.w_title, card == null ? TITLES[kind] : card.optString("title"));
@@ -141,7 +156,7 @@ public class DezgreWidgets extends AppWidgetProvider {
                     : cards != null ? "No disponible para tu rol"
                     : problem.isEmpty() ? "Abre DEZGRE para actualizar" : problem);
             boolean bar = card != null && card.has("progress");
-            if (!list) views.setViewVisibility(R.id.w_bar, bar ? View.VISIBLE : View.GONE);
+            if (!list) views.setViewVisibility(R.id.w_bar_box, bar ? View.VISIBLE : View.GONE);
             if (!list && bar) views.setProgressBar(R.id.w_bar, 100, card.optInt("progress"), false);
             JSONArray stats = card == null ? null : card.optJSONArray("stats");
             for (int i = 0; i < (small ? 0 : list ? 4 : 3); i++) {

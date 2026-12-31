@@ -184,15 +184,51 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_alertas" />
         </receiver>
-        <receiver android:name=".DezgreWidgets$Dato1" android:label="Mi mes / Shalom" android:exported="false">
+        <receiver android:name=".DezgreWidgets$Dato1" android:label="Dato principal de mi rol" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato1" />
         </receiver>
-        <receiver android:name=".DezgreWidgets$Dato2" android:label="Mi meta / puesto" android:exported="false">
+        <receiver android:name=".DezgreWidgets$Dato2" android:label="Segundo dato de mi rol" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato2" />
         </receiver>
-        <receiver android:name=".DezgreWidgets$Lista" android:label="Mi lista" android:exported="false">
+        <receiver android:name=".DezgreWidgets$Lista" android:label="Lista de mi rol" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lista" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Mimes" android:label="Mi mes" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato1" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Puesto" android:label="Mi puesto" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato2" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Ultimos" android:label="Mis últimos pedidos" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lista" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Shalom" android:label="Shalom por registrar" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato1" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Moto" android:label="Moto por entregar" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato2" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Urgente" android:label="Urgente (logística)" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lista" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Publicaciones" android:label="Publicaciones de hoy" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato1" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Responder" android:label="Sin responder" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dato2" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Actividad" android:label="Actividad de páginas" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lista" />
         </receiver>

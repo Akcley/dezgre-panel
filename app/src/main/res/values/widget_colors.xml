@@ -2,4 +2,6 @@
     <color name="widget_bg">#FFFFFF</color>
     <color name="widget_text">#0A0A0A</color>
     <color name="widget_muted">#71717A</color>
+    <color name="widget_bar_from">#A1A1AA</color>
+    <color name="widget_bar_to">#52525B</color>
 </resources>
