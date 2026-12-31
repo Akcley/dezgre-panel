@@ -164,6 +164,26 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <receiver android:name=".DezgreWidgets$Ventas" android:label="Ventas de hoy" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ventas" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Pedidos" android:label="Pedidos" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_pedidos" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Logistica" android:label="Logística" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_logistica" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Diseno" android:label="Diseño" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_diseno" />
+        </receiver>
+        <receiver android:name=".DezgreWidgets$Alertas" android:label="Alertas" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_alertas" />
+        </receiver>
     </application>
 </manifest>
 

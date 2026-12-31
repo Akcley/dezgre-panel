@@ -261,6 +261,10 @@ public final class PanelWebActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (!isPanelLogin(url) && !isPanelAccess(url)) {
+                    DezgreWidgets.remember(PanelWebActivity.this, url);
+                    DezgreWidgets.refresh(PanelWebActivity.this);
+                }
                 mainFrameCommitted = true;
                 // Al cambiar de tienda, "atrás" no debe volver a la tienda anterior.
                 if (clearHistoryOnFinish && url != null && !url.contains("/panel/access")) {
@@ -830,6 +834,11 @@ public final class PanelWebActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (webView != null) {
+            DezgreWidgets.remember(this, webView.getUrl());
+            CookieManager.getInstance().flush();
+            DezgreWidgets.refresh(this);
+        }
         if (webView != null) {
             webView.onPause();
             webView.pauseTimers();
