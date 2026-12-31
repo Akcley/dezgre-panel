@@ -75,12 +75,32 @@ private func color(_ hex: String) -> Color {
     return Color(red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
 }
 
+struct GoalBar: View {
+    @Environment(\.colorScheme) private var scheme
+    let progress: Double
+
+    var body: some View {
+        let from = scheme == .dark ? color("#8b8c96") : color("#a1a1aa")
+        let to = scheme == .dark ? color("#e4e4e9") : color("#52525b")
+        GeometryReader { area in
+            ZStack(alignment: .leading) {
+                Capsule().fill(color("#8b8c96").opacity(0.2))
+                Capsule().fill(LinearGradient(colors: [from, to], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: area.size.width * CGFloat(min(max(progress, 0), 100) / 100))
+            }
+        }
+        .frame(height: 7)
+    }
+}
+
 struct CardView: View {
     @Environment(\.widgetFamily) private var family
     let entry: Entry
     let title: String
     let event: String
     let key: String
+
+    private var isList: Bool { ["lista", "ultimos", "urgente", "actividad"].contains(key) }
 
     private var target: URL? {
         // Alertas solo lleva a Conexiones si hay un WhatsApp caído.
@@ -94,18 +114,19 @@ struct CardView: View {
             HStack {
                 Text(entry.card?.title ?? title).font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
                 Spacer(minLength: 4)
-                if family != .systemSmall && key != "dato1" && key != "dato2" { Text(entry.card?.badge ?? "").font(.system(size: 11, weight: .bold)) }
+                if family != .systemSmall { Text(entry.card?.badge ?? "").font(.system(size: 11, weight: .bold)) }
             }
             .lineLimit(1)
-            if key != "lista" || entry.card == nil {
+            if !isList || entry.card == nil {
                 Text(entry.card?.value ?? "—").font(.system(size: 26, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.6)
             }
             Text(entry.card?.sub ?? entry.notice).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(3)
-            if let progress = entry.card?.progress {
-                ProgressView(value: min(max(progress, 0), 100), total: 100).tint(.primary)
-            }
             Spacer(minLength: 0)
-            if key == "lista", let rows = entry.card?.stats {
+            // La barra de la meta va justo encima de los registros, gris como en el panel.
+            if let progress = entry.card?.progress {
+                GoalBar(progress: progress).padding(.bottom, 4)
+            }
+            if isList, let rows = entry.card?.stats {
                 ForEach(rows.indices, id: \.self) { index in
                     HStack(spacing: 6) {
                         Circle().fill(color(rows[index].color)).frame(width: 7, height: 7)
@@ -155,15 +176,40 @@ struct PedidosWidget: Widget { var body: some WidgetConfiguration { configuratio
 struct LogisticaWidget: Widget { var body: some WidgetConfiguration { configuration("logistica", "Logística", "ORDER_RECEIVED") } }
 struct DisenoWidget: Widget { var body: some WidgetConfiguration { configuration("diseno", "Mis páginas", "PRODUCT_REVIEW_CREATED") } }
 struct AlertasWidget: Widget { var body: some WidgetConfiguration { configuration("alertas", "Alertas", "ALERTAS") } }
-struct Dato1Widget: Widget { var body: some WidgetConfiguration { configuration("dato1", "Mi mes / Shalom", "ORDER_RECEIVED", [.systemSmall]) } }
-struct Dato2Widget: Widget { var body: some WidgetConfiguration { configuration("dato2", "Mi meta / puesto", "ORDER_RECEIVED", [.systemSmall]) } }
-struct ListaWidget: Widget { var body: some WidgetConfiguration { configuration("lista", "Mi lista", "ORDER_RECEIVED", [.systemMedium, .systemLarge]) } }
+struct Dato1Widget: Widget { var body: some WidgetConfiguration { configuration("dato1", "Dato principal de mi rol", "ORDER_RECEIVED", [.systemSmall]) } }
+struct Dato2Widget: Widget { var body: some WidgetConfiguration { configuration("dato2", "Segundo dato de mi rol", "ORDER_RECEIVED", [.systemSmall]) } }
+struct ListaWidget: Widget { var body: some WidgetConfiguration { configuration("lista", "Lista de mi rol", "ORDER_RECEIVED", [.systemMedium, .systemLarge]) } }
 
+struct MimesWidget: Widget { var body: some WidgetConfiguration { configuration("mimes", "Mi mes", "ORDER_RECEIVED", [.systemSmall]) } }
+struct PuestoWidget: Widget { var body: some WidgetConfiguration { configuration("puesto", "Mi puesto", "ORDER_RECEIVED", [.systemSmall]) } }
+struct UltimosWidget: Widget { var body: some WidgetConfiguration { configuration("ultimos", "Mis últimos pedidos", "ORDER_RECEIVED", [.systemMedium, .systemLarge]) } }
+struct ShalomWidget: Widget { var body: some WidgetConfiguration { configuration("shalom", "Shalom por registrar", "ORDER_RECEIVED", [.systemSmall]) } }
+struct MotoWidget: Widget { var body: some WidgetConfiguration { configuration("moto", "Moto por entregar", "ORDER_RECEIVED", [.systemSmall]) } }
+struct UrgenteWidget: Widget { var body: some WidgetConfiguration { configuration("urgente", "Urgente (logística)", "ORDER_RECEIVED", [.systemMedium, .systemLarge]) } }
+struct PublicacionesWidget: Widget { var body: some WidgetConfiguration { configuration("publicaciones", "Publicaciones de hoy", "PRODUCT_REVIEW_CREATED", [.systemSmall]) } }
+struct ResponderWidget: Widget { var body: some WidgetConfiguration { configuration("responder", "Sin responder", "PRODUCT_REVIEW_CREATED", [.systemSmall]) } }
+struct ActividadWidget: Widget { var body: some WidgetConfiguration { configuration("actividad", "Actividad de páginas", "PRODUCT_REVIEW_CREATED", [.systemMedium, .systemLarge]) } }
+
+// Cada grupo admite pocos widgets; por eso van repartidos.
 struct MasWidgets: WidgetBundle {
     var body: some Widget {
         Dato1Widget()
         Dato2Widget()
         ListaWidget()
+        MimesWidget()
+        PuestoWidget()
+        UltimosWidget()
+    }
+}
+
+struct EquipoWidgets: WidgetBundle {
+    var body: some Widget {
+        ShalomWidget()
+        MotoWidget()
+        UrgenteWidget()
+        PublicacionesWidget()
+        ResponderWidget()
+        ActividadWidget()
     }
 }
 
@@ -175,5 +221,6 @@ struct MasWidgets: WidgetBundle {
         DisenoWidget()
         AlertasWidget()
         MasWidgets().body
+        EquipoWidgets().body
     }
 }
